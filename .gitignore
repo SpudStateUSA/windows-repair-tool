@@ -1,0 +1,9 @@
+bin/
+obj/
+out/
+publish/
+*.user
+*.suo
+.vs/
+*.pdb
+*.exe
