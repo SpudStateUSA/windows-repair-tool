@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace WindowsRepairTool;
 
-sealed class RepairCommand
+public sealed class RepairCommand
 {
     public string Title;
     public string Exe;          // file name inside System32
@@ -14,6 +14,13 @@ sealed class RepairCommand
     public Button RunButton;
     public ProgressBar Bar;
     public Label Status;
+    public Label StatusNext;
+    public Label StatusElapsed;
+    public Label StatusCode;
+    public readonly StringBuilder OutputCapture = new();
+    public CommandOutcome StoredOutcome;
+    internal TableLayoutPanel StatusColumn;
+    internal TableLayoutPanel MiddleColumn;
 }
 
 public sealed class MainForm : Form
@@ -21,9 +28,25 @@ public sealed class MainForm : Form
     readonly List<RepairCommand> _commands = new();
     readonly TextBox _log;
     readonly Button _cancel;
+    readonly Label _outcomeTitle;
+    readonly Label _outcomeReason;
+    readonly Label _outcomeNext;
+    readonly Label _outcomeCode;
+    readonly Label _outcomeElapsed;
+    readonly TableLayoutPanel _outcomePanel;
+    RepairCommand _firstFailureCommand;
+    RepairCommand _manualPanelCommand;
+    RepairCommand _panelCommand;
+    string _panelReason = "";
+    string _panelNext = "";
+    string _panelCode = "";
+    string _panelElapsed = "";
     Process _proc;
     RepairCommand _running;
     bool _cancelRequested;
+
+    public IReadOnlyList<RepairCommand> Commands => _commands;
+    public int OutcomePanelTextWidthPx => GetOutcomeTextWidthPx();
 
     static readonly Regex TotalPct = new(@"Total:\s*(\d{1,3}(?:[.,]\d+)?)\s*%", RegexOptions.IgnoreCase);
     static readonly Regex AnyPct = new(@"(\d{1,3}(?:[.,]\d+)?)\s*(?:%|percent)", RegexOptions.IgnoreCase);
@@ -50,7 +73,8 @@ public sealed class MainForm : Form
         _commands.Add(new RepairCommand { Title = "Component Cleanup", Exe = "dism.exe", Args = "/Online /Cleanup-Image /StartComponentCleanup",
             Description = "Removes superseded update files from WinSxS to free space." });
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(12) };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -67,7 +91,7 @@ public sealed class MainForm : Form
         var grid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3 };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 180));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, ErrorExplainer.StatusColumnWidthPx));
         foreach (var c in _commands)
         {
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -80,14 +104,62 @@ public sealed class MainForm : Form
             c.Bar = new ProgressBar { Dock = DockStyle.Fill, Height = 20, Minimum = 0, Maximum = 1000, Style = ProgressBarStyle.Continuous };
             middle.Controls.Add(desc, 0, 0);
             middle.Controls.Add(c.Bar, 0, 1);
+            c.MiddleColumn = middle;
 
-            c.Status = new Label { Text = "Not run", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+            var statusCol = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
+            c.StatusColumn = statusCol;
+            foreach (int _ in new int[4]) statusCol.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            int statusW = ErrorExplainer.StatusColumnWidthPx;
+            c.Status = new Label
+            {
+                Text = "Not run", AutoSize = true, MaximumSize = new Size(statusW, 0),
+                Margin = new Padding(0), UseMnemonic = false, AutoEllipsis = false
+            };
+            c.StatusNext = new Label { Text = "", AutoEllipsis = false, UseMnemonic = false, Margin = new Padding(0, 2, 0, 0) };
+            c.StatusElapsed = new Label
+            {
+                Text = "", AutoSize = true, ForeColor = Color.DimGray,
+                Font = new Font("Segoe UI", 7.5f), Margin = new Padding(0, 2, 0, 0), AutoEllipsis = false
+            };
+            c.StatusCode = new Label
+            {
+                Text = "", AutoEllipsis = false, UseMnemonic = false,
+                ForeColor = Color.DimGray, Font = new Font("Segoe UI", 7.5f), Margin = new Padding(0, 2, 0, 0)
+            };
+            statusCol.Controls.Add(c.Status, 0, 0);
+            statusCol.Controls.Add(c.StatusNext, 0, 1);
+            statusCol.Controls.Add(c.StatusElapsed, 0, 2);
+            statusCol.Controls.Add(c.StatusCode, 0, 3);
 
             grid.Controls.Add(c.RunButton);
             grid.Controls.Add(middle);
-            grid.Controls.Add(c.Status);
+            grid.Controls.Add(statusCol);
+            WireRowSelect(c);
         }
         root.Controls.Add(grid, 0, 1);
+
+        _outcomePanel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, Margin = new Padding(0, 8, 0, 8),
+            Padding = new Padding(8), BackColor = Color.FromArgb(248, 248, 248)
+        };
+        _outcomePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _outcomePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _outcomePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _outcomePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _outcomePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _outcomeTitle = new Label { Text = "Result", AutoSize = true, Font = new Font(Font, FontStyle.Bold), Margin = new Padding(0, 0, 0, 4), AutoEllipsis = false, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        _outcomeReason = new Label { Text = "Run a check, then click a row here to review its outcome.", AutoEllipsis = false, UseMnemonic = false, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        _outcomeNext = new Label { Text = "", AutoEllipsis = false, UseMnemonic = false, ForeColor = Color.FromArgb(64, 64, 64), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        _outcomeCode = new Label { Text = "", AutoEllipsis = false, Font = new Font("Segoe UI", 7.5f), ForeColor = Color.DimGray, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
+        _outcomeElapsed = new Label { Text = "", AutoSize = true, AutoEllipsis = false, Font = new Font("Segoe UI", 7.5f), ForeColor = Color.DimGray };
+        _outcomePanel.Controls.Add(_outcomeTitle, 0, 0);
+        _outcomePanel.Controls.Add(_outcomeReason, 0, 1);
+        _outcomePanel.Controls.Add(_outcomeNext, 0, 2);
+        _outcomePanel.Controls.Add(_outcomeCode, 0, 3);
+        _outcomePanel.Controls.Add(_outcomeElapsed, 0, 4);
+        _outcomePanel.Resize += (_, _) => RelayoutOutcomePanel();
+        root.Controls.Add(_outcomePanel, 0, 2);
 
         _log = new TextBox
         {
@@ -95,7 +167,7 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill, Font = new Font("Consolas", 9f), BackColor = Color.FromArgb(24, 24, 24), ForeColor = Color.Gainsboro,
             Margin = new Padding(0, 8, 0, 8)
         };
-        root.Controls.Add(_log, 0, 2);
+        root.Controls.Add(_log, 0, 3);
 
         var bottom = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.LeftToRight };
         _cancel = new Button { Text = "Cancel", Enabled = false, AutoSize = true, Padding = new Padding(10, 2, 10, 2) };
@@ -111,11 +183,50 @@ public sealed class MainForm : Form
         var dismLog = new LinkLabel { Text = "Open DISM log", AutoSize = true, Margin = new Padding(16, 8, 0, 0) };
         dismLog.LinkClicked += (_, _) => OpenFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Logs\DISM\dism.log"));
         bottom.Controls.AddRange(new Control[] { _cancel, copy, save, clear, cbs, dismLog });
-        root.Controls.Add(bottom, 0, 3);
+        root.Controls.Add(bottom, 0, 4);
 
         Controls.Add(root);
+        Resize += (_, _) => RelayoutOutcomePanel();
+        Layout += (_, _) => RelayoutOutcomePanel();
         FormClosing += OnFormClosing;
         AppendLog($"Windows Repair Tool ready. Running as administrator: {IsAdmin()}");
+    }
+
+    void WireRowSelect(RepairCommand cmd)
+    {
+        void select(object _, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (cmd.StoredOutcome == null) return;
+            _manualPanelCommand = cmd;
+            DisplayCommandOutcome(cmd);
+        }
+        cmd.MiddleColumn.Cursor = Cursors.Hand;
+        cmd.StatusColumn.Cursor = Cursors.Hand;
+        cmd.MiddleColumn.MouseClick += select;
+        cmd.StatusColumn.MouseClick += select;
+        foreach (Control child in cmd.StatusColumn.Controls)
+        {
+            child.Cursor = Cursors.Hand;
+            child.MouseClick += select;
+        }
+        foreach (Control child in cmd.MiddleColumn.Controls)
+        {
+            if (child is ProgressBar) continue;
+            child.Cursor = Cursors.Hand;
+            child.MouseClick += select;
+        }
+    }
+
+    int GetOutcomeTextWidthPx()
+    {
+        if (_outcomePanel == null) return 100;
+        int fromClient = ClientSize.Width - 24; // root left+right padding
+        fromClient -= _outcomePanel.Margin.Horizontal + _outcomePanel.Padding.Horizontal;
+        int fromPanel = _outcomePanel.ClientSize.Width - _outcomePanel.Padding.Horizontal;
+        // AutoSize panels can stay wide until labels shrink; never exceed the form's usable width.
+        int inner = Math.Min(fromPanel, fromClient);
+        return Math.Max(120, inner);
     }
 
     static bool IsAdmin()
@@ -133,6 +244,7 @@ public sealed class MainForm : Form
         if (_running != null) return;
         _running = cmd;
         _cancelRequested = false;
+        _manualPanelCommand = null;
         foreach (var c in _commands) c.RunButton.Enabled = false;
         _cancel.Enabled = true;
 
@@ -141,6 +253,12 @@ public sealed class MainForm : Form
         cmd.Bar.Value = 0;
         cmd.Status.ForeColor = SystemColors.ControlText;
         cmd.Status.Text = "Starting…";
+        cmd.StatusNext.Text = "";
+        cmd.StatusElapsed.Text = "";
+        cmd.StatusCode.Text = "";
+        cmd.OutputCapture.Clear();
+        ClearWrapped(cmd.StatusNext, ErrorExplainer.StatusColumnWidthPx);
+        ClearWrapped(cmd.StatusCode, ErrorExplainer.StatusColumnWidthPx);
 
         string exePath = Path.Combine(Environment.SystemDirectory, cmd.Exe);
         AppendLog("");
@@ -179,20 +297,28 @@ public sealed class MainForm : Form
         string elapsed = sw.Elapsed.ToString(@"h\:mm\:ss");
         if (_cancelRequested)
         {
-            cmd.Status.Text = $"Cancelled ({elapsed})";
+            cmd.Status.Text = "Cancelled";
+            cmd.StatusElapsed.Text = elapsed;
+            cmd.StatusNext.Text = "";
+            cmd.StatusCode.Text = "";
             cmd.Status.ForeColor = Color.DarkOrange;
-        }
-        else if (exitCode == 0 || (cmd.Exe == "dism.exe" && exitCode == 3010))
-        {
-            cmd.Bar.Value = cmd.Bar.Maximum;
-            cmd.Status.Text = exitCode == 3010 ? $"Done – reboot needed ({elapsed})" : $"Done, exit 0 ({elapsed})";
-            cmd.Status.ForeColor = Color.ForestGreen;
+            var cancelled = new RepairResultExplanation
+            {
+                IsKnown = true,
+                TreatAsSuccess = false,
+                Reason = "Cancelled before it finished.",
+                NextStep = "",
+                RawCode = ""
+            };
+            ApplyExplanation(cmd, cancelled, exitCode, elapsed);
         }
         else
         {
-            cmd.Status.Text = $"Failed / issues, exit {exitCode} ({elapsed})";
-            cmd.Status.ForeColor = Color.Firebrick;
+            var kind = ErrorExplainer.Classify(cmd.Exe, cmd.Args);
+            var explanation = ErrorExplainer.Explain(kind, exitCode, cmd.OutputCapture.ToString(), cmd.Args);
+            ApplyExplanation(cmd, explanation, exitCode, elapsed);
         }
+        ShowPanelAfterRun(cmd);
         AppendLog($"===== Finished: exit code {exitCode}, elapsed {elapsed}{(_cancelRequested ? ", CANCELLED" : "")} =====");
 
         _running = null;
@@ -263,9 +389,135 @@ public sealed class MainForm : Form
             {
                 cmd.Status.Text = "Running…";
             }
-            if (!progressOnly) AppendLog(text);
+            if (!progressOnly)
+            {
+                AppendLog(text);
+                cmd.OutputCapture.AppendLine(text);
+            }
         });
     }
+
+    void ApplyExplanation(RepairCommand cmd, RepairResultExplanation explanation, int exitCode, string elapsed)
+    {
+        string summary = !explanation.IsKnown
+            ? $"Issues (exit {exitCode})"
+            : explanation.TreatAsSuccess ? "Done" : "Issues";
+
+        cmd.Status.Text = summary;
+        cmd.StatusElapsed.Text = elapsed;
+        cmd.Status.ForeColor = !explanation.IsKnown
+            ? Color.Firebrick
+            : explanation.TreatAsSuccess ? Color.ForestGreen : Color.Firebrick;
+
+        if (explanation.TreatAsSuccess)
+            cmd.Bar.Value = cmd.Bar.Maximum;
+
+        string reason = explanation.IsKnown
+            ? explanation.Reason
+            : "The check reported problems or could not finish cleanly.";
+        string next = explanation.NextStep ?? "";
+        string code = explanation.RawCode ?? "";
+
+        ClearWrapped(cmd.StatusNext, ErrorExplainer.StatusColumnWidthPx);
+        ApplyWrapped(cmd.StatusCode, code, new Font("Segoe UI", 7.5f), ErrorExplainer.StatusColumnWidthPx);
+
+        cmd.StoredOutcome = new CommandOutcome
+        {
+            Explanation = explanation,
+            ExitCode = exitCode,
+            Elapsed = elapsed,
+            Summary = summary,
+            StatusColor = cmd.Status.ForeColor,
+            Reason = reason,
+            NextStep = next,
+            RawCode = code
+        };
+
+        if (cmd.StoredOutcome.IsFailure)
+            _firstFailureCommand ??= cmd;
+
+        AppendLog($"Outcome: {reason}");
+        if (!string.IsNullOrEmpty(next))
+            AppendLog($"Next: {next}");
+        if (!string.IsNullOrEmpty(code))
+            AppendLog(code);
+    }
+
+    void ShowPanelAfterRun(RepairCommand justFinished)
+    {
+        if (_manualPanelCommand?.StoredOutcome != null)
+        {
+            DisplayCommandOutcome(_manualPanelCommand);
+            return;
+        }
+        if (_firstFailureCommand?.StoredOutcome != null)
+            DisplayCommandOutcome(_firstFailureCommand);
+        else
+            DisplayCommandOutcome(justFinished);
+    }
+
+    void DisplayCommandOutcome(RepairCommand cmd)
+    {
+        if (cmd?.StoredOutcome == null) return;
+        _panelCommand = cmd;
+        var o = cmd.StoredOutcome;
+        _panelReason = o.Reason;
+        _panelNext = o.NextStep ?? "";
+        _panelCode = o.RawCode ?? "";
+        _panelElapsed = o.Elapsed ?? "";
+        _outcomeTitle.Text = $"Result — {cmd.Title}";
+        _outcomeTitle.ForeColor = o.StatusColor;
+        _outcomeElapsed.Text = string.IsNullOrEmpty(_panelElapsed) ? "" : $"Time: {_panelElapsed}";
+        RelayoutOutcomePanel();
+    }
+
+    void RelayoutOutcomePanel()
+    {
+        if (_outcomePanel == null) return;
+        int w = GetOutcomeTextWidthPx();
+        ApplyWrapped(_outcomeReason, _panelReason, Font, w);
+        ApplyWrapped(_outcomeNext, _panelNext, Font, w);
+        ApplyWrapped(_outcomeCode, _panelCode, new Font("Segoe UI", 7.5f), w);
+        foreach (var lbl in new[] { _outcomeTitle, _outcomeReason, _outcomeNext, _outcomeCode })
+        {
+            lbl.AutoEllipsis = false;
+            lbl.MaximumSize = new Size(w, 0);
+        }
+    }
+
+    public void RelayoutOutcomePanelForTest() => RelayoutOutcomePanel();
+
+    public RepairCommand PanelCommandForTest => _panelCommand;
+
+    public void ShowPanelAfterRunForTest(RepairCommand justFinished) => ShowPanelAfterRun(justFinished);
+
+    static void ApplyWrapped(Label label, string text, Font font, int widthPx)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            ClearWrapped(label, widthPx);
+            return;
+        }
+        StatusTextLayout.ApplyWrappedLabel(label, text, widthPx, font);
+    }
+
+    static void ClearWrapped(Label label, int widthPx)
+    {
+        label.Text = "";
+        label.AutoEllipsis = false;
+        label.AutoSize = true;
+        label.MaximumSize = new Size(widthPx, 0);
+        label.Size = new Size(widthPx, 0);
+    }
+
+    public void PreviewOutcomeForTest(RepairCommand cmd, RepairResultExplanation explanation, string elapsed)
+    {
+        ApplyExplanation(cmd, explanation, 0, elapsed);
+        DisplayCommandOutcome(cmd);
+    }
+
+    public RepairCommand GetCommandByTitle(string title)
+        => _commands.First(c => c.Title.Equals(title, StringComparison.Ordinal));
 
     void AppendLog(string s)
     {

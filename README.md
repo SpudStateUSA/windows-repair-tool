@@ -45,7 +45,7 @@ The app only starts Microsoft's own tools from `C:\Windows\System32`. One comman
 ### Other features
 
 - A progress bar and status per command, read from the tool's own percentage output
-- Exit status per command: green for success, orange for cancelled, red for failure or issues found. DISM's exit code 3010 shows as "Done – reboot needed".
+- Exit status per command: green for success, orange for cancelled, red for failure or issues found. Each finished command shows a short plain-English reason, a suggested next step when needed, and the raw exit or SFC result code in smaller text. DISM's exit code 3010 shows as a restart-needed success.
 - A live log, with Copy log, Save log… and Clear log buttons
 - Links that open the CBS log (`C:\Windows\Logs\CBS\CBS.log`, written by SFC) and the DISM log (`C:\Windows\Logs\DISM\dism.log`) in Notepad
 - Cancel stops the running command (with a warning for repairs), and closing the window while a command runs asks first
@@ -71,9 +71,12 @@ The project file already sets the release settings: `net8.0-windows` WinForms, `
 src/
   Program.cs                  entry point
   MainForm.cs                 the window, the command list and the process runner
+  ErrorExplainer.cs           maps exit codes and SFC output to plain-English outcomes
   WindowsRepairTool.csproj    build settings
   app.manifest                asks for administrator rights
   app.ico, app-icon.png       icon
+tests/
+  ErrorExplainerTests.cs      unit tests for outcome mappings
 ```
 
 ## License

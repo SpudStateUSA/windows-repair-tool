@@ -1,0 +1,74 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  tests-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore WindowsRepairTool.sln
+      - name: Unit tests
+        run: dotnet test tests/WindowsRepairTool.Tests.csproj -c Release --no-restore --verbosity normal
+
+  build-windows:
+    needs: tests-linux
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Restore
+        run: dotnet restore WindowsRepairTool.sln
+      - name: Layout and TextRenderer tests
+        run: dotnet test tests/WindowsRepairTool.Layout.Tests.csproj -c Release --verbosity normal
+        env:
+          SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
+      - name: Publish Windows exe
+        run: dotnet publish src/WindowsRepairTool.csproj -c Release -p:DebugType=none -o publish
+      - name: Exe SHA256
+        run: Get-FileHash publish/WindowsRepairTool.exe -Algorithm SHA256 | Out-File -FilePath publish/sha256.txt -Encoding utf8; Get-Content publish/sha256.txt
+      - name: Attach exe to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $tag = "pr-head-${{ github.event.pull_request.number || 'main' }}-build"
+          $title = "CI draft build (not for release) — $($env:HEAD_SHA.Substring(0,7))"
+          gh release view $tag 2>$null
+          $notes = "Automated draft for CI. Not published. Commit: $env:HEAD_SHA"
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag publish/WindowsRepairTool.exe --clobber
+            gh release edit $tag --draft --title $title --notes $notes
+          } else {
+            gh release create $tag publish/WindowsRepairTool.exe --draft --title $title --notes $notes
+          }
+          echo "Draft release URL: https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$tag"
+      - name: Upload UI screenshots
+        continue-on-error: true
+        uses: actions/upload-artifact@v5
+        with:
+          name: outcome-panel-screenshots
+          path: screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 3
+      - name: Upload WindowsRepairTool.exe
+        continue-on-error: true
+        uses: actions/upload-artifact@v5
+        with:
+          name: WindowsRepairTool-win-x64
+          path: publish/WindowsRepairTool.exe
+          retention-days: 3
+          if-no-files-found: error
