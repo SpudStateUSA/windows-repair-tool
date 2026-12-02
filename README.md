@@ -53,6 +53,25 @@ The app only starts Microsoft's own tools from `C:\Windows\System32`. One comman
 
 It does not collect or send any data.
 
+## Layout review screenshots (manual, scaled display)
+
+CI publishes **four** honest 96 DPI PNGs (minimum window 860×640 and client 980×760, restart + failure outcomes). GitHub-hosted runners are 96 DPI only, so **120% and 144% PNGs are not captured in CI**. Instead:
+
+- Automated **layout/bounds tests** cover 120/144 DPI without BitBlt PNGs.
+- On a Windows machine at your real display scaling, export the full matrix:
+
+```powershell
+.\tools\Export-ReviewScreenshots.ps1 -OutputDirectory .\review-shots
+```
+
+Or after `dotnet publish`:
+
+```text
+.\publish\WindowsRepairTool.exe --review-screenshots C:\path\to\outdir
+```
+
+This uses fake outcomes only (no repair commands run). Requires administrator is **not** needed for `--review-screenshots`.
+
 ## Build from source
 
 Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). Building works on Windows, and also on Linux or macOS thanks to `EnableWindowsTargeting`.

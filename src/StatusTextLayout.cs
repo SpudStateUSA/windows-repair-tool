@@ -44,4 +44,15 @@ public static class StatusTextLayout
         if (measured.Height > maxHeightPx) return false;
         return !string.IsNullOrEmpty(text.Trim());
     }
+
+    public static void ApplySingleLineLabel(Label label, string text, int widthPx, Font font, int lineHeightPx)
+    {
+        label.Font = font;
+        label.Text = text ?? "";
+        label.AutoEllipsis = true;
+        label.AutoSize = false;
+        label.MaximumSize = new Size(widthPx, lineHeightPx);
+        label.Size = new Size(widthPx, lineHeightPx);
+        label.UseMnemonic = false;
+    }
 }

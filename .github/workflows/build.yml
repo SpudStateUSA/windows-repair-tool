@@ -50,10 +50,15 @@ jobs:
           gh release view $tag 2>$null
           $notes = "Automated draft for CI. Not published. Commit: $env:HEAD_SHA"
           if ($LASTEXITCODE -eq 0) {
+            gh release view $tag --json assets -q '.assets[].name' 2>$null | ForEach-Object {
+              if ($_ -like 'form-*.png') { gh release delete-asset $tag $_ --yes 2>$null }
+            }
             gh release upload $tag publish/WindowsRepairTool.exe --clobber
+            if (Test-Path screenshots) { gh release upload $tag screenshots/*.png --clobber }
             gh release edit $tag --draft --title $title --notes $notes
           } else {
             gh release create $tag publish/WindowsRepairTool.exe --draft --title $title --notes $notes
+            if (Test-Path screenshots) { gh release upload $tag screenshots/*.png --clobber }
           }
           echo "Draft release URL: https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$tag"
       - name: Upload UI screenshots
