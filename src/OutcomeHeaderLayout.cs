@@ -65,7 +65,7 @@ public static class OutcomeHeaderLayout
             bestGap = Math.Max(bestGap, runLen);
         }
 
-        return bestGap > 0 ? bestGap : 999;
+        return bestGap;
     }
 
     static bool HasInkInHorizontalRange(Bitmap bmp, Rectangle header, int fromX, int toX)

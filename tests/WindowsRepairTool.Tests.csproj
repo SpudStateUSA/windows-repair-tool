@@ -23,6 +23,8 @@
     <Compile Remove="HighDpiLayoutTests.cs" />
     <Compile Remove="MainFormMinimumSizeTests.cs" />
     <Compile Remove="MainFormPolishTests.cs" />
+    <Compile Remove="GridRowStatusLayoutTests.cs" />
+    <Compile Remove="ShowcaseScreenshotTests.cs" />
     <Compile Include="..\src\ErrorExplainer.cs" Link="ErrorExplainer.cs" />
     <Compile Include="..\src\UiPresentation.cs" Link="UiPresentation.cs" />
     <Compile Include="..\src\LayoutPlan.cs" Link="LayoutPlan.cs" />

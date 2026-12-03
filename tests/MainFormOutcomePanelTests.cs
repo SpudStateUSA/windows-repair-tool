@@ -34,9 +34,28 @@ public class MainFormOutcomePanelTests
             panelW = form.OutcomePanelTextWidthPx;
 
             AssertPanelTextFits(exp.Reason, form.Font, panelW);
-            AssertPanelTextFits(exp.NextStep, form.Font, panelW);
-            AssertPanelTextFits(exp.RawCode, new Font("Segoe UI", 9f), panelW);
+            AssertPanelTextFits(UiPresentation.FormatOutcomeMetaLine(0, "0:12:34"), new Font("Segoe UI", 9f), panelW);
         }
+    }
+
+    [Fact]
+    public void Done_outcome_with_exit_and_time_fits_measured_shell_at_844x601()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var form = FormScreenshotHelper.ShowFormAtDpi(844, 601, 96);
+        var restore = form.GetCommandByTitle("DISM RestoreHealth");
+        form.PreviewOutcomeForTest(restore, ErrorExplainer.ExplainExitCode(0), "0:05:44", 0);
+        int measured = form.OutcomeShellContentHeightPxForTest();
+        Assert.Equal(measured, form.OutcomeShellForTest.Height);
+        Assert.True(form.OutcomeCodeForTest.Visible);
+        Assert.Contains("Exit code 0", form.OutcomeCodeForTest.Text, StringComparison.Ordinal);
+        Assert.Contains("0:05:44", form.OutcomeCodeForTest.Text, StringComparison.Ordinal);
+
+        var shell = form.RectangleToClient(form.OutcomeShellForTest.RectangleToScreen(form.OutcomeShellForTest.ClientRectangle));
+        var meta = form.RectangleToClient(form.OutcomeCodeForTest.RectangleToScreen(form.OutcomeCodeForTest.ClientRectangle));
+        Assert.True(shell.Contains(meta));
+        Assert.True(shell.Bottom - meta.Bottom >= MainForm.DevicePixelsFromLogical(4, 96));
     }
 
     [Theory]
@@ -98,22 +117,20 @@ public class MainFormOutcomePanelTests
     [Theory]
     [InlineData(96)]
     [InlineData(144)]
-    public void Status_code_label_fits_200_logical_column(int dpi)
+    public void Status_summary_fits_100_logical_column(int dpi)
     {
         if (!OperatingSystem.IsWindows()) return;
 
         using var form = CreateSizedForm(860, 640, dpi);
         var cmd = form.GetCommandByTitle("Component Cleanup");
         var exp = ErrorExplainer.ExplainExitCode(unchecked((int)0x800F0806u));
-        form.PreviewOutcomeForTest(cmd, exp, "0:05:00", unchecked((int)0x800F0806u));
+        form.ApplyRowStatusForTest(cmd, exp, "0:05:00", unchecked((int)0x800F0806u));
         form.PerformLayout();
 
-        int colW = form.LogicalToDeviceUnits(200);
-        var font = cmd.StatusCode.Font;
-        Assert.True(StatusTextLayout.FitsWithinWidth(cmd.StatusCode.Text, font, colW - 4),
-            "Hex code label must fit status column");
-        Assert.False(string.IsNullOrEmpty(cmd.StatusCode.Text));
-        Assert.Equal("0x800F0806", cmd.StatusCode.Text);
+        int colW = MainForm.DevicePixelsFromLogical(UiPresentation.StatusColumnLogicalWidth, dpi);
+        Assert.True(StatusTextLayout.FitsWithinWidth(cmd.Status.Text, cmd.Status.Font, colW - 4),
+            "Status summary must fit the status column");
+        Assert.Equal(colW, form.MeasureStatusColumnWidthPxForTest());
     }
 
     [Fact]
@@ -127,11 +144,12 @@ public class MainFormOutcomePanelTests
         form.PerformLayout();
         form.RunLayoutPassForTest();
         int before = form.MeasureStatusColumnWidthPxForTest();
-        Assert.True(form.GridForTest.ColumnStyles[2].Width >= before - 4);
+        Assert.Equal(before, (int)Math.Round(form.GridForTest.ColumnStyles[3].Width));
         form.ApplyDpiScaleForTest(144);
         form.RunLayoutPassForTest();
         int after = form.MeasureStatusColumnWidthPxForTest();
-        Assert.True(form.GridForTest.ColumnStyles[2].Width >= after - 8);
+        Assert.True(after > before, $"fixed status column should scale with DPI ({before} -> {after})");
+        Assert.Equal(after, (int)Math.Round(form.GridForTest.ColumnStyles[3].Width));
         form.Hide();
     }
 

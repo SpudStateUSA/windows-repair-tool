@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Windows.Forms;
 using Xunit;
 
 namespace WindowsRepairTool.Layout.Tests;
@@ -24,6 +25,31 @@ public class StatusTextLayoutTests
 
         foreach (var exp in ErrorExplainer.AllCatalogedExplanations())
             AssertLabelReadable(exp.RawCode, codeFont, colW);
+    }
+
+    [Theory]
+    [InlineData(96)]
+    [InlineData(144)]
+    public void Short_status_words_fit_column(int dpi)
+    {
+        float scale = dpi / 96f;
+        int inner = (int)Math.Round(UiPresentation.StatusColumnLogicalWidth * scale) - (int)Math.Round(8 * scale);
+        using var regular = new Font("Segoe UI", 9f * scale, FontStyle.Regular, GraphicsUnit.Point);
+        using var bold = new Font("Segoe UI", 9f * scale, FontStyle.Bold, GraphicsUnit.Point);
+        AssertStatusFits("Not run", regular, inner, oneLine: true);
+        AssertStatusFits("Running", bold, inner, oneLine: true);
+        AssertStatusFits("Done", bold, inner, oneLine: true);
+        AssertStatusFits("Failed", bold, inner, oneLine: true);
+        AssertStatusFits("Restart needed", bold, inner, oneLine: false);
+    }
+
+    static void AssertStatusFits(string text, Font font, int inner, bool oneLine)
+    {
+        var flags = TextFormatFlags.WordBreak | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+        var size = TextRenderer.MeasureText(text, font, new Size(inner, int.MaxValue), flags);
+        Assert.True(size.Width <= inner + 1, $"{text} measured {size.Width}px in a {inner}px column");
+        int lineCap = oneLine ? font.Height + 3 : font.Height * 2 + 6;
+        Assert.True(size.Height <= lineCap, $"{text} measured {size.Height}px tall (max {lineCap})");
     }
 
     static void AssertLabelReadable(string text, Font font, int widthPx)

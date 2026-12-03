@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Windows.Forms;
 using Xunit;
 
 namespace WindowsRepairTool.Layout.Tests;
@@ -127,34 +128,47 @@ public class MainFormLayoutIntegrityTests
         var desc = cmd.DescriptionLabel;
         Assert.NotNull(desc);
         Assert.Equal(cmd.Description, desc.Text);
-        bool minimumOuter = form.MinimumSize.Width > 0
-                            && form.Size.Width <= form.MinimumSize.Width + 2
-                            && form.Size.Height <= form.MinimumSize.Height + 2;
-        if (minimumOuter)
-            Assert.True(desc.AutoEllipsis, $"Description should single-line ellipsis at minimum outer for {cmd.Title}");
+        Assert.False(desc.AutoEllipsis, $"Description must not ellipsize for {cmd.Title}");
+        Assert.False((desc.Text ?? "").EndsWith("...", StringComparison.Ordinal) || (desc.Text ?? "").EndsWith("…", StringComparison.Ordinal));
         var cell = ToClient(form, cmd.MiddleColumn);
         Assert.True(desc.Width <= cell.Width + 2,
             $"Description width {desc.Width} exceeds description cell {cell.Width} for {cmd.Title}");
-        if (desc.AutoEllipsis)
-        {
-            Assert.True(StatusTextLayout.FitsWithinWidth(cmd.Description, desc.Font, desc.Width),
-                $"Single-line description overflows for {cmd.Title}");
-        }
-        else
-        {
-            Assert.True(StatusTextLayout.TextFullyReadable(cmd.Description, desc.Font, desc.Width),
-                $"Description text must fully wrap for {cmd.Title}");
-            Assert.True(StatusTextLayout.FitsWithinWidth(cmd.Description, desc.Font, desc.Width),
-                $"Wrapped description still overflows for {cmd.Title}");
-        }
+        Assert.True(StatusTextLayout.TextFullyReadable(cmd.Description, desc.Font, desc.Width, maxHeightPx: form.RowPitchPxForTest()),
+            $"Description text must fit the row for {cmd.Title}");
+        Assert.True(StatusTextLayout.FitsWithinWidth(cmd.Description, desc.Font, desc.Width),
+            $"Description overflows its column for {cmd.Title}");
     }
 
     [Fact]
-    public void Minimum_outer_860x640_at_96_fits_sections_and_bottom_bar()
+    public void Longest_description_width_covers_text_at_96dpi()
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        using var form = FormScreenshotHelper.ShowFormAtMinimumOuter(860, 640, 96);
+        using var form = FormScreenshotHelper.ShowFormAtMinimumOuter(860, 660, 96);
+        var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        RepairCommand longest = form.Commands[0];
+        int need = 0;
+        foreach (var c in form.Commands)
+        {
+            int w = TextRenderer.MeasureText(c.Description, c.DescriptionLabel.Font, Size.Empty, flags).Width;
+            if (w > need)
+            {
+                need = w;
+                longest = c;
+            }
+        }
+
+        Assert.True(longest.DescriptionLabel.Width >= need,
+            $"{longest.Title} description column {longest.DescriptionLabel.Width}px is narrower than the text ({need}px)");
+        Assert.False(longest.DescriptionLabel.AutoEllipsis);
+    }
+
+    [Fact]
+    public void Minimum_outer_860x660_at_96_fits_sections_and_bottom_bar()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var form = FormScreenshotHelper.ShowFormAtMinimumOuter(860, 660, 96);
         form.PreviewOutcomeForTest(form.Commands[2], ErrorExplainer.ExplainExitCode(87), "0:01:00", 87);
         form.OutputBoxForTest.Text = new string('x', 2000);
         form.RunLayoutPassForTest();

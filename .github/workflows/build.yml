@@ -36,6 +36,7 @@ jobs:
         run: dotnet test tests/WindowsRepairTool.Layout.Tests.csproj -c Release --verbosity normal
         env:
           SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
+          SHOWCASE_DIR: ${{ github.workspace }}/showcase
       - name: Publish Windows exe
         run: dotnet publish src/WindowsRepairTool.csproj -c Release -p:DebugType=none -o publish
       - name: Exe SHA256
@@ -69,6 +70,14 @@ jobs:
           path: screenshots/*.png
           if-no-files-found: warn
           retention-days: 3
+      - name: Upload showcase screenshots
+        continue-on-error: true
+        uses: actions/upload-artifact@v5
+        with:
+          name: showcase
+          path: showcase/*.png
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload WindowsRepairTool.exe
         continue-on-error: true
         uses: actions/upload-artifact@v5

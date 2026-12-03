@@ -92,6 +92,16 @@ internal static class FormScreenshotHelper
         return r;
     }
 
+    public static Rectangle RowStatusInkSampleOnBitmap(MainForm form, Bitmap bmp, RepairCommand cmd)
+    {
+        var scroll = ControlRectOnBitmap(form, bmp, form.RowsScrollForTest);
+        var sample = ControlRectOnBitmap(form, bmp, cmd.StatusColumn);
+        sample = Rectangle.Union(sample, ControlRectOnBitmap(form, bmp, cmd.Status));
+        if (cmd.StatusElapsed is { Visible: true } && !string.IsNullOrWhiteSpace(cmd.StatusElapsed.Text))
+            sample = Rectangle.Union(sample, ControlRectOnBitmap(form, bmp, cmd.StatusElapsed));
+        return Rectangle.Intersect(sample, scroll);
+    }
+
     public static Rectangle OutcomeShellRectOnBitmap(MainForm form, Bitmap bmp) =>
         ControlRectOnBitmap(form, bmp, form.OutcomeShellForTest);
 
@@ -200,6 +210,40 @@ internal static class FormScreenshotHelper
         return region.Right;
     }
 
+    public static int RightInkX(Bitmap bmp, Rectangle region, int lumThreshold = 160, int minHits = 2)
+    {
+        region = Rectangle.Intersect(region, new Rectangle(0, 0, bmp.Width, bmp.Height));
+        for (int x = region.Right - 1; x >= region.Left; x--)
+        {
+            int hits = 0;
+            for (int y = region.Top; y < region.Bottom; y++)
+            {
+                if (Luminance(bmp.GetPixel(x, y)) < lumThreshold) hits++;
+            }
+            if (hits >= minHits) return x;
+        }
+
+        return region.Left;
+    }
+
+    public static void AssertDescriptionsComplete(MainForm form, Bitmap bmp, string fileName)
+    {
+        foreach (var cmd in form.Commands)
+        {
+            Assert.False(cmd.DescriptionLabel.AutoEllipsis, $"{fileName}: {cmd.Title} description ellipsizes");
+            Assert.Equal(cmd.Description, cmd.DescriptionLabel.Text);
+            Assert.DoesNotContain("…", cmd.DescriptionLabel.Text);
+            var desc = ControlRectOnBitmap(form, bmp, cmd.DescriptionLabel);
+            var scroll = ControlRectOnBitmap(form, bmp, form.RowsScrollForTest);
+            desc.Intersect(scroll);
+            if (desc.Width < 8 || desc.Height < 6) continue;
+            int inkRight = RightInkX(bmp, desc);
+            int divider = ControlRectOnBitmap(form, bmp, cmd.StatusColumn).Left;
+            Assert.True(divider - inkRight >= 6,
+                $"{fileName}: {cmd.Title} description ink ends at x={inkRight}, only {divider - inkRight}px before the status divider at x={divider} (min 6)");
+        }
+    }
+
     public static int CountGlyphGaps(Bitmap bmp, Rectangle region, int minGapPx, int lumThreshold = 175)
     {
         region = Rectangle.Intersect(region, new Rectangle(0, 0, bmp.Width, bmp.Height));
@@ -281,8 +325,11 @@ internal static class FormScreenshotHelper
             int btnCenter = btn.Top + btn.Height / 2;
             var desc = ControlRectOnBitmap(form, bmp, c.DescriptionLabel);
             deltas.Add((desc.Top + desc.Height / 2) - btnCenter);
-            var status = ControlRectOnBitmap(form, bmp, c.Status);
-            deltas.Add((status.Top + status.Height / 2) - btnCenter);
+            if (c.StatusElapsed is not { Visible: true })
+            {
+                var status = ControlRectOnBitmap(form, bmp, c.Status);
+                deltas.Add((status.Top + status.Height / 2) - btnCenter);
+            }
         }
         return deltas;
     }
@@ -320,6 +367,219 @@ internal static class FormScreenshotHelper
     }
 
     public static int OutcomeTitleInkX(Bitmap bmp, Rectangle headerOnBitmap) => LeftInkX(bmp, headerOnBitmap);
+
+    public static int BottomInkY(Bitmap bmp, Rectangle region, int lumThreshold = 160, int minHits = 2)
+    {
+        region = Rectangle.Intersect(region, new Rectangle(0, 0, bmp.Width, bmp.Height));
+        for (int y = region.Bottom - 1; y >= region.Top; y--)
+        {
+            int hits = 0;
+            for (int x = region.Left; x < region.Right; x++)
+            {
+                if (Luminance(bmp.GetPixel(x, y)) < lumThreshold) hits++;
+            }
+            if (hits >= minHits) return y;
+        }
+
+        return region.Top;
+    }
+
+    public static int TopInkY(Bitmap bmp, Rectangle region, int lumThreshold = 160, int minHits = 2)
+    {
+        region = Rectangle.Intersect(region, new Rectangle(0, 0, bmp.Width, bmp.Height));
+        for (int y = region.Top; y < region.Bottom; y++)
+        {
+            int hits = 0;
+            for (int x = region.Left; x < region.Right; x++)
+            {
+                if (Luminance(bmp.GetPixel(x, y)) < lumThreshold) hits++;
+            }
+            if (hits >= minHits) return y;
+        }
+
+        return region.Bottom;
+    }
+
+    /// <summary>Pixels from the lowest text ink in the outcome shell to the shell bottom edge.</summary>
+    public static int OutcomeLastInkBottomMarginPx(Bitmap bmp, Rectangle shell)
+    {
+        shell = Rectangle.Intersect(shell, new Rectangle(0, 0, bmp.Width, bmp.Height));
+        if (shell.Width < 8 || shell.Height < 8) return 0;
+        int lastInkY = shell.Top;
+        for (int y = shell.Top; y < shell.Bottom; y++)
+        {
+            for (int x = shell.Left; x < shell.Right; x++)
+            {
+                if (Luminance(bmp.GetPixel(x, y)) >= 200) continue;
+                lastInkY = Math.Max(lastInkY, y);
+            }
+        }
+
+        return Math.Max(0, shell.Bottom - 1 - lastInkY);
+    }
+
+    public static void AssertStatusInkInsideRowBand(MainForm form, Bitmap bmp, RepairCommand cmd, string fileName)
+    {
+        var row = form.CommandRowClientBoundsForTest(cmd);
+        row.Intersect(new Rectangle(0, 0, bmp.Width, bmp.Height));
+        Assert.True(row.Width > 8 && row.Height > 8, $"{fileName}: row band for {cmd.Title}: {row}");
+
+        int statusTop = TopInkY(bmp, ControlRectOnBitmap(form, bmp, cmd.Status));
+        int statusBottom = BottomInkY(bmp, ControlRectOnBitmap(form, bmp, cmd.Status));
+        Assert.True(statusTop >= row.Top - 1 && statusBottom <= row.Bottom,
+            $"{fileName}: {cmd.Title} status ink y=[{statusTop},{statusBottom}] outside row {row.Top}-{row.Bottom}");
+
+        if (cmd.StatusElapsed is { Visible: true } && !string.IsNullOrWhiteSpace(cmd.StatusElapsed.Text))
+        {
+            var elapsedR = ControlRectOnBitmap(form, bmp, cmd.StatusElapsed);
+            int elapsedTop = TopInkY(bmp, elapsedR);
+            int elapsedBottom = BottomInkY(bmp, elapsedR);
+            Assert.True(elapsedTop >= row.Top - 1 && elapsedBottom <= row.Bottom,
+                $"{fileName}: {cmd.Title} elapsed ink y=[{elapsedTop},{elapsedBottom}] outside row {row.Top}-{row.Bottom}");
+        }
+    }
+
+    public static int OutcomeMaxConsecutiveLineInkGapPx(MainForm form, Bitmap bmp)
+    {
+        var shell = OutcomeShellRectOnBitmap(form, bmp);
+        var bands = new List<(int Top, int Bottom)>();
+
+        void addLine(Control control)
+        {
+            if (control == null || !control.Visible || string.IsNullOrWhiteSpace(control.Text)) return;
+            var r = ControlRectOnBitmap(form, bmp, control);
+            r.Intersect(shell);
+            if (r.Width < 4 || r.Height < 4) return;
+            int top = TopInkY(bmp, r);
+            int bottom = BottomInkY(bmp, r);
+            if (bottom >= top)
+                bands.Add((top, bottom));
+        }
+
+        addLine(form.OutcomeReasonForTest);
+        addLine(form.OutcomeCodeForTest);
+        if (bands.Count < 2) return 0;
+        bands.Sort((a, b) => a.Top.CompareTo(b.Top));
+        int maxGap = 0;
+        for (int i = 1; i < bands.Count; i++)
+            maxGap = Math.Max(maxGap, bands[i].Top - bands[i - 1].Bottom - 1);
+        return maxGap;
+    }
+
+    public static void AssertStatusColumnsPainted(MainForm form, Bitmap bmp, string fileName)
+    {
+        int checkedRows = 0;
+        foreach (var cmd in form.Commands)
+        {
+            var col = StatusColumnRectOnBitmap(form, bmp, cmd);
+            if (col.Width < 12 || col.Height < 10) continue;
+            checkedRows++;
+            var ink = StatusTextInkBounds(bmp, col);
+            Assert.True(ink.HasInk,
+                $"{fileName}: {cmd.Title} status column {col} has no status ink");
+            Assert.True(ink.Left > col.Left && ink.Right < col.Right - 1,
+                $"{fileName}: {cmd.Title} status ink x={ink.Left}-{ink.Right} touches column edge {col.Left}-{col.Right - 1} (clipped)");
+        }
+
+        Assert.True(checkedRows >= 1, $"{fileName}: no visible status columns to measure");
+    }
+
+    public static void AssertNoProgressInkInDescription(MainForm form, Bitmap bmp, string fileName)
+    {
+        foreach (var cmd in form.Commands)
+        {
+            Assert.False(cmd.Bar.Visible, $"{fileName}: {cmd.Title} progress bar is visible");
+            var desc = ControlRectOnBitmap(form, bmp, cmd.MiddleColumn);
+            desc.Intersect(new Rectangle(0, 0, bmp.Width, bmp.Height));
+            if (desc.Width < 8 || desc.Height < 8) continue;
+            int run = MaxContinuousInkRun(bmp, desc);
+            Assert.True(run < 160,
+                $"{fileName}: {cmd.Title} description column has a {run}px solid ink run (progress bar)");
+        }
+    }
+
+    public static void AssertDoneStatusHasGreenAndTime(MainForm form, Bitmap bmp, string fileName)
+    {
+        var cmd = form.GetCommandByTitle("DISM RestoreHealth");
+        var col = StatusColumnRectOnBitmap(form, bmp, cmd);
+        Assert.True(col.Width > 8 && col.Height > 8, $"{fileName}: RestoreHealth status column {col}");
+        int greenBottom = -1;
+        int grayBelow = 0;
+        for (int y = col.Top; y < col.Bottom; y++)
+        for (int x = col.Left + 1; x < col.Right - 1; x++)
+        {
+            var c = bmp.GetPixel(x, y);
+            if (Near(c, 0x10, 0x7C, 0x10, 30))
+                greenBottom = Math.Max(greenBottom, y);
+        }
+
+        Assert.True(greenBottom >= 0, $"{fileName}: RestoreHealth status column has no Done green (#107C10)");
+        for (int y = greenBottom + 2; y < col.Bottom; y++)
+        for (int x = col.Left + 1; x < col.Right - 1; x++)
+        {
+            var c = bmp.GetPixel(x, y);
+            int lum = Luminance(c);
+            int chroma = Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B));
+            if (lum is >= 70 and <= 150 && chroma < 24)
+                grayBelow++;
+        }
+
+        Assert.True(grayBelow >= 8, $"{fileName}: RestoreHealth Done row is missing the gray elapsed line under the green status");
+    }
+
+    public static Rectangle StatusColumnRectOnBitmap(MainForm form, Bitmap bmp, RepairCommand cmd)
+    {
+        var col = ControlRectOnBitmap(form, bmp, cmd.StatusColumn);
+        var row = form.CommandRowClientBoundsForTest(cmd);
+        col.Intersect(row);
+        col.Intersect(ControlRectOnBitmap(form, bmp, form.RowsScrollForTest));
+        return col;
+    }
+
+    static (bool HasInk, int Left, int Right) StatusTextInkBounds(Bitmap bmp, Rectangle col)
+    {
+        int left = int.MaxValue, right = -1;
+        for (int y = col.Top; y < col.Bottom; y++)
+        for (int x = col.Left; x < col.Right; x++)
+        {
+            if (!IsStatusTextInk(bmp.GetPixel(x, y))) continue;
+            left = Math.Min(left, x);
+            right = Math.Max(right, x);
+        }
+
+        return (right >= 0, left, right);
+    }
+
+    static int MaxContinuousInkRun(Bitmap bmp, Rectangle region)
+    {
+        int best = 0;
+        for (int y = region.Top; y < region.Bottom; y++)
+        {
+            int run = 0;
+            for (int x = region.Left; x < region.Right; x++)
+            {
+                if (IsStatusTextInk(bmp.GetPixel(x, y)))
+                {
+                    run++;
+                    best = Math.Max(best, run);
+                }
+                else run = 0;
+            }
+        }
+
+        return best;
+    }
+
+    static bool IsStatusTextInk(Color c)
+    {
+        int lum = Luminance(c);
+        int chroma = Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B));
+        if (chroma >= 28 && lum < 220) return true;
+        return lum <= 150;
+    }
+
+    static bool Near(Color c, int r, int g, int b, int tol) =>
+        Math.Abs(c.R - r) <= tol && Math.Abs(c.G - g) <= tol && Math.Abs(c.B - b) <= tol;
 
     static int Luminance(Color c) => (c.R * 299 + c.G * 587 + c.B * 114) / 1000;
 }

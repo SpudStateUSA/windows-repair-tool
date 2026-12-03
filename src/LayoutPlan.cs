@@ -89,4 +89,17 @@ public readonly struct LayoutPlan
             RowsScroll = rowsH < rowsFull
         };
     }
+
+    /// <summary>Minimum client height before the row grid must scroll (log at <see cref="LayoutInputs.LogMinHeight"/>).</summary>
+    public static int MinimumClientStackHeight(LayoutInputs input)
+    {
+        int gap = Math.Max(0, input.SectionGap);
+        return Math.Max(0, input.Padding) * 2
+               + Math.Max(0, input.IntroHeight)
+               + Math.Max(0, input.BottomBarHeight)
+               + Math.Max(0, input.ResultContentHeight)
+               + Math.Max(0, input.LogMinHeight)
+               + Math.Max(0, input.RowGridContentHeight)
+               + gap * 4;
+    }
 }

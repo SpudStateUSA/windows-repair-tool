@@ -20,7 +20,7 @@ public sealed class RepairCommand
     public Label StatusCode;
     public readonly StringBuilder OutputCapture = new();
     public CommandOutcome StoredOutcome;
-    internal TableLayoutPanel StatusColumn;
+    internal Panel StatusColumn;
     internal Panel TagColumn;
     internal TableLayoutPanel MiddleColumn;
     internal FlowLayoutPanel DescLine;
@@ -32,7 +32,7 @@ public sealed class RepairCommand
 public sealed class MainForm : Form
 {
     const int LogicalMinWidth = 860;
-    const int LogicalMinHeight = 640;
+    const int LogicalMinHeight = 660;
 
     readonly List<RepairCommand> _commands = new();
     readonly StringBuilder _sessionLog = new();
@@ -72,6 +72,7 @@ public sealed class MainForm : Form
     string _panelElapsed = "";
     Process _proc;
     RepairCommand _running;
+    Stopwatch _runWatch;
     bool _cancelRequested;
 
     public IReadOnlyList<RepairCommand> Commands => _commands;
@@ -115,16 +116,18 @@ public sealed class MainForm : Form
         };
         _root.Controls.Add(_header);
 
-        _rowsScroll = new Panel { AutoScroll = true, Margin = Padding.Empty };
+        _rowsScroll = new RowBandsScrollPanel { AutoScroll = true, Margin = Padding.Empty, BackColor = UiPresentation.RowBandBase };
+        _rowsScroll.Paint += OnRowsScrollBandPaint;
         _grid = new TableLayoutPanel
         {
             Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 4, Margin = Padding.Empty, Padding = Padding.Empty
+            ColumnCount = 4, Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Color.Transparent
         };
         _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(180)));
         _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(84)));
         _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(316)));
-        _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(200)));
+        _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(UiPresentation.StatusColumnLogicalWidth)));
+        _grid.CellPaint += OnCommandGridCellPaint;
         BuildCommandRows();
         _rowsScroll.Controls.Add(_grid);
         _root.Controls.Add(_rowsScroll);
@@ -176,7 +179,7 @@ public sealed class MainForm : Form
         };
         _outcomeHeader = new OutcomeHeaderPanel
         {
-            AutoSize = false, Margin = new Padding(0, 0, 0, 4), Padding = Padding.Empty,
+            AutoSize = false, Margin = new Padding(0, 0, 0, 2), Padding = Padding.Empty,
             BackColor = SystemColors.Window, Height = LogicalToDeviceUnits(18)
         };
         _outcomeHeader.Paint += OnOutcomeHeaderPaint;
@@ -192,14 +195,14 @@ public sealed class MainForm : Form
         {
             Text = "Run a check, then click a row to review its command output and result.",
             AutoEllipsis = false, UseMnemonic = false, UseCompatibleTextRendering = false,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 0, 4),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 0, 2),
             Padding = Padding.Empty
         };
         _outcomeNext = new Label
         {
             Text = "", AutoEllipsis = false, UseMnemonic = false, ForeColor = UiPresentation.DescriptionForeColor,
             UseCompatibleTextRendering = false,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 0, 4),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 0, 2),
             Padding = Padding.Empty
         };
         _outcomeCode = new Label
@@ -208,7 +211,7 @@ public sealed class MainForm : Form
             Font = new Font("Segoe UI", 9f), ForeColor = UiPresentation.DescriptionForeColor,
             UseCompatibleTextRendering = false,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            Margin = new Padding(0, 0, 0, 4), Padding = Padding.Empty
+            Margin = new Padding(0, 0, 0, 2), Padding = Padding.Empty
         };
         _outcomeElapsed = new Label
         {
@@ -305,7 +308,8 @@ public sealed class MainForm : Form
     {
         int buttonH = LogicalToDeviceUnits(40);
         int rowPitch = LayoutPx(48);
-        int statusW = LogicalToDeviceUnits(200);
+        int statusW = LayoutPx(UiPresentation.StatusColumnLogicalWidth);
+        var statusFont = Font;
         int vPad = Math.Max(0, (rowPitch - buttonH) / 2);
         _grid.RowCount = _commands.Count;
         for (int row = 0; row < _commands.Count; row++)
@@ -322,7 +326,7 @@ public sealed class MainForm : Form
                 MaximumSize = new Size(LogicalToDeviceUnits(172), buttonH),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left, Margin = new Padding(0, 0, 0, 0),
                 TextAlign = ContentAlignment.MiddleCenter, FlatStyle = FlatStyle.Flat,
-                UseVisualStyleBackColor = true, BackColor = SystemColors.Control
+                UseVisualStyleBackColor = false, BackColor = UiPresentation.RowBandBase
             };
             c.RunButton.FlatAppearance.BorderSize = 1;
             c.RunButton.FlatAppearance.BorderColor = UiPresentation.CommandButtonBorderColor;
@@ -380,45 +384,40 @@ public sealed class MainForm : Form
                 Visible = false
             };
             middle.Controls.Add(descLine, 0, 0);
-            middle.Controls.Add(c.Bar, 0, 1);
             c.MiddleColumn = middle;
 
-            var statusCol = new TableLayoutPanel
+            var statusCol = new StatusColumnPanel
             {
-                Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, AutoSize = false,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                Margin = new Padding(0, vPad, 0, vPad), BackColor = Color.Transparent
+                Dock = DockStyle.Fill, AutoSize = false,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Margin = Padding.Empty, DividerInsetPx = LayoutPx(6)
             };
-            foreach (int _ in new int[3]) statusCol.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             c.StatusColumn = statusCol;
-            c.StatusNext = new Label { Visible = false }; // reserved for tests
+            c.StatusNext = new Label { Visible = false };
 
             c.Status = new Label
             {
-                Text = "Not run", AutoSize = true, MaximumSize = new Size(statusW, 0),
-                Margin = new Padding(0), UseMnemonic = false, AutoEllipsis = false,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                TextAlign = ContentAlignment.MiddleLeft,
-                ForeColor = Color.FromArgb(0x6B, 0x6B, 0x6B),
-                BackColor = Color.Transparent, UseCompatibleTextRendering = false
+                Text = "Not run", AutoSize = true, MaximumSize = new Size(statusW, rowPitch),
+                Margin = Padding.Empty, UseMnemonic = false, AutoEllipsis = false,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left, TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = UiPresentation.StatusNotRunForeColor, Font = statusFont,
+                BackColor = UiPresentation.RowBandBase, UseCompatibleTextRendering = false
             };
             c.StatusElapsed = new Label
             {
-                Text = "", AutoSize = true, ForeColor = UiPresentation.DescriptionForeColor,
-                Font = new Font("Segoe UI", 9f), Margin = new Padding(0, 2, 0, 0), AutoEllipsis = false,
-                MaximumSize = new Size(statusW, 0)
+                Text = "", Visible = false, AutoSize = true, ForeColor = UiPresentation.DescriptionForeColor,
+                BackColor = UiPresentation.RowBandBase,
+                Font = new Font("Segoe UI", 8.25f), Margin = Padding.Empty, AutoEllipsis = false,
+                MaximumSize = new Size(statusW, rowPitch), Anchor = AnchorStyles.Top | AnchorStyles.Left,
+                TextAlign = ContentAlignment.MiddleCenter, UseCompatibleTextRendering = false
             };
-            c.StatusCode = new Label
-            {
-                Text = "", AutoEllipsis = true, UseMnemonic = false,
-                ForeColor = UiPresentation.DescriptionForeColor, Font = new Font("Segoe UI", 9f),
-                Margin = new Padding(0, 2, 0, 0),
-                MaximumSize = new Size(statusW, 0), Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-                UseCompatibleTextRendering = true
-            };
-            statusCol.Controls.Add(c.Status, 0, 0);
-            statusCol.Controls.Add(c.StatusElapsed, 0, 1);
-            statusCol.Controls.Add(c.StatusCode, 0, 2);
+            c.StatusCode = new Label { Visible = false };
+            c.Bar.Visible = false;
+            c.Bar.Dock = DockStyle.None;
+            c.Bar.Height = LogicalToDeviceUnits(4);
+            statusCol.Controls.Add(c.Bar);
+            statusCol.Controls.Add(c.Status);
+            statusCol.Controls.Add(c.StatusElapsed);
 
             c.RunButton.Margin = new Padding(0, vPad, 8, vPad);
             _grid.Controls.Add(c.RunButton, 0, row);
@@ -426,6 +425,35 @@ public sealed class MainForm : Form
             _grid.Controls.Add(middle, 2, row);
             _grid.Controls.Add(statusCol, 3, row);
             WireRowSelect(c);
+        }
+    }
+
+    void OnCommandGridCellPaint(object sender, TableLayoutCellPaintEventArgs e)
+    {
+        if (e.Row < 0) return;
+        var color = e.Row % 2 == 0 ? UiPresentation.RowBandBase : UiPresentation.RowBandLight;
+        using var brush = new SolidBrush(color);
+        e.Graphics.FillRectangle(brush, e.CellBounds);
+    }
+
+    void OnRowsScrollBandPaint(object sender, PaintEventArgs e)
+    {
+        if (_grid == null || _commands.Count == 0) return;
+        int w = Math.Max(_rowsScroll.ClientSize.Width, _grid.Width);
+        int pitch = LayoutPx(UiPresentation.RowPitchLogicalPx);
+        int y0 = _grid.Top;
+        using var pen = new Pen(UiPresentation.RowDividerColor);
+        e.Graphics.DrawLine(pen, 0, y0, w - 1, y0);
+        for (int i = 0; i < _commands.Count; i++)
+        {
+            var color = i % 2 == 0 ? UiPresentation.RowBandBase : UiPresentation.RowBandLight;
+            var band = new Rectangle(0, y0 + i * pitch, w, pitch);
+            using var brush = new SolidBrush(color);
+            e.Graphics.FillRectangle(brush, band);
+            e.Graphics.DrawLine(pen, 0, band.Bottom - 1, w - 1, band.Bottom - 1);
+            var c = _commands[i];
+            if (c.RunButton != null)
+                c.RunButton.BackColor = color;
         }
     }
 
@@ -444,6 +472,11 @@ public sealed class MainForm : Form
             RelayoutOutcomePanel();
             ApplyLayoutPlan();
             SyncRowsScrollAutoScroll();
+            ConstrainGridToScrollWidth();
+            SyncGridColumnWidth();
+            RelayoutDescriptionColumns();
+            RelayoutOutcomePanel();
+            PinGridRowPitch();
         }
         finally
         {
@@ -456,7 +489,7 @@ public sealed class MainForm : Form
     {
         if (_grid == null) return;
         int count = Math.Max(1, _commands.Count);
-        int pitch = LayoutPx(48);
+        int pitch = LayoutPx(UiPresentation.RowPitchLogicalPx);
         int gridH = pitch * count;
         for (int i = 0; i < count && i < _grid.RowStyles.Count; i++)
         {
@@ -465,28 +498,117 @@ public sealed class MainForm : Form
         }
         int buttonH = LayoutPx(40);
         int vPadBtn = Math.Max(0, (pitch - buttonH) / 2);
-        foreach (var c in _commands)
+        for (int i = 0; i < _commands.Count; i++)
         {
+            var c = _commands[i];
+            var band = i % 2 == 0 ? UiPresentation.RowBandBase : UiPresentation.RowBandLight;
             if (c.RunButton != null)
+            {
                 c.RunButton.Margin = new Padding(0, vPadBtn, 8, vPadBtn);
+                c.RunButton.BackColor = band;
+            }
 
-            int descH = Math.Max(1, c.DescriptionLabel?.Height ?? c.DescLine?.Height ?? 0);
-            int statusH = Math.Max(1, c.Status?.Height ?? 0);
+            int descH = Math.Min(pitch, Math.Max(1, c.DescriptionLabel?.Height ?? c.DescLine?.Height ?? 0));
             int tagH = c.StartHereTag is { Visible: true } ? c.StartHereTag.Height : 0;
             int vDesc = Math.Max(0, (pitch - descH) / 2);
-            int vStatus = Math.Max(0, (pitch - statusH) / 2);
             int vTag = Math.Max(0, (pitch - tagH) / 2);
             if (c.TagColumn != null)
                 c.TagColumn.Margin = new Padding(0, vTag, 4, Math.Max(0, pitch - tagH - vTag));
             if (c.MiddleColumn != null)
                 c.MiddleColumn.Margin = new Padding(0, vDesc, 8, Math.Max(0, pitch - descH - vDesc));
-            if (c.StatusColumn != null)
-                c.StatusColumn.Margin = new Padding(0, vStatus, 0, 0);
+            if (c.StatusColumn is StatusColumnPanel sc)
+            {
+                sc.DividerInsetPx = LayoutPx(6);
+                sc.Margin = Padding.Empty;
+                sc.BackColor = band;
+            }
+            LayoutStatusInRow(c, pitch);
         }
         _grid.Height = gridH;
         int gridW = Math.Max(_grid.Width, 1);
         _grid.MaximumSize = new Size(gridW, gridH);
         _grid.MinimumSize = new Size(gridW, gridH);
+        _rowsScroll?.Invalidate();
+    }
+
+    int MeasureStatusStackHeightPx(RepairCommand c)
+    {
+        bool hasTime = c.StatusElapsed is { Visible: true } && !string.IsNullOrWhiteSpace(c.StatusElapsed.Text);
+        int statusH = Math.Max(1, c.Status?.Height ?? LayoutPx(14));
+        if (!hasTime) return statusH;
+        int elapsedH = Math.Max(1, c.StatusElapsed?.Height ?? LayoutPx(12));
+        return statusH + elapsedH;
+    }
+
+    void LayoutStatusInRow(RepairCommand c, int pitch)
+    {
+        if (c.StatusColumn == null || c.Status == null) return;
+        int statusW = LayoutPx(UiPresentation.StatusColumnLogicalWidth);
+        c.StatusColumn.Size = new Size(statusW, pitch);
+        int row = Math.Max(0, _commands.IndexOf(c));
+        var band = row % 2 == 0 ? UiPresentation.RowBandBase : UiPresentation.RowBandLight;
+        c.StatusColumn.BackColor = band;
+        if (c.Bar != null)
+        {
+            c.Bar.Visible = false;
+            c.Bar.SetBounds(LayoutPx(6), Math.Max(0, pitch - LayoutPx(6)), Math.Max(1, statusW - LayoutPx(12)), LayoutPx(4));
+        }
+
+        float dpiScale = Math.Max(1f, LayoutPx(96) / 96f);
+        c.StatusElapsed.Font = new Font("Segoe UI", 8.25f * dpiScale, FontStyle.Regular, GraphicsUnit.Point);
+        bool hasTime = c.StatusElapsed is { Visible: true } && !string.IsNullOrWhiteSpace(c.StatusElapsed.Text);
+        int inset = LayoutPx(4);
+        int inner = Math.Max(8, statusW - inset * 2);
+        PlaceStatusLabel(c.Status, band, inner, inset, statusW);
+        if (!hasTime)
+        {
+            c.Status.Top = Math.Max(0, (pitch - c.Status.Height) / 2);
+            c.StatusElapsed.Visible = false;
+            c.Status.BringToFront();
+            return;
+        }
+
+        PlaceStatusLabel(c.StatusElapsed, band, inner, inset, statusW);
+        c.StatusElapsed.Visible = true;
+        int mid = pitch / 2;
+        int offset = LayoutPx(UiPresentation.StatusTimeOffsetLogicalPx);
+        bool singleLine = c.Status.Height <= LayoutPx(22);
+        if (singleLine)
+        {
+            c.Status.Top = Math.Max(0, mid - offset - c.Status.Height / 2);
+            int elapsedY = Math.Max(c.Status.Bottom, mid + offset - c.StatusElapsed.Height / 2);
+            if (elapsedY + c.StatusElapsed.Height > pitch)
+                elapsedY = Math.Max(0, pitch - c.StatusElapsed.Height);
+            c.StatusElapsed.Top = elapsedY;
+        }
+        else
+        {
+            int gap = LayoutPx(2);
+            int block = c.Status.Height + gap + c.StatusElapsed.Height;
+            int top = Math.Max(0, (pitch - block) / 2);
+            if (top + block > pitch)
+                top = Math.Max(0, pitch - block);
+            c.Status.Top = top;
+            c.StatusElapsed.Top = top + c.Status.Height + gap;
+        }
+
+        c.Status.BringToFront();
+        c.StatusElapsed.BringToFront();
+    }
+
+    static void PlaceStatusLabel(Label label, Color band, int inner, int inset, int columnW)
+    {
+        label.AutoSize = false;
+        label.AutoEllipsis = false;
+        label.UseCompatibleTextRendering = false;
+        label.TextAlign = ContentAlignment.MiddleCenter;
+        label.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        label.BackColor = band;
+        label.MaximumSize = new Size(inner, 1000);
+        var flags = TextFormatFlags.WordBreak | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+        var measured = TextRenderer.MeasureText(label.Text ?? "", label.Font, new Size(inner, int.MaxValue), flags);
+        int h = Math.Max(label.Font.Height, measured.Height);
+        label.SetBounds(Math.Max(inset, (columnW - inner) / 2), label.Top, inner, h);
     }
 
     int MeasureStartHereTagColumnWidthPx()
@@ -525,31 +647,39 @@ public sealed class MainForm : Form
         _outcomeShell.Padding = new Padding(0, LayoutPx(8), 0, baseResultBottomPad);
         RelayoutOutcomePanel();
         int resultContent = MeasureOutcomeShellHeight(innerW);
+        LayoutPlan plan = default;
 
-        var inputs = new LayoutInputs
+        for (int pass = 0; pass < 2; pass++)
         {
-            Padding = Padding.Left,
-            IntroHeight = introH,
-            SectionGap = LayoutPx(8),
-            RowGridContentHeight = LayoutPx(48) * Math.Max(1, _commands.Count),
-            LogMinHeight = LayoutPx(60),
-            LogMaxHeight = LayoutPx(120),
-            ResultContentHeight = resultContent,
-            BottomBarHeight = bottomH
-        };
-        var plan = LayoutPlan.Compute(ClientSize, inputs);
-        _outcomeShell.Padding = new Padding(0, LayoutPx(8), 0, baseResultBottomPad);
-        _root.Dock = DockStyle.None;
-        _root.Bounds = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height);
-        var origin = Point.Empty;
-        Place(_header, plan.Intro, origin);
-        Place(_rowsScroll, plan.Rows, origin);
-        Place(_outputHost, plan.Log, origin);
-        Place(_outcomeShell, plan.Result, origin);
-        _outcomeShell.AutoScroll = false;
-        _outcomeShell.AutoScrollMinSize = Size.Empty;
-        Place(_bottomBar, plan.BottomBar, origin);
-        PinGridRowPitch();
+            var inputs = new LayoutInputs
+            {
+                Padding = Padding.Left,
+                IntroHeight = introH,
+                SectionGap = LayoutPx(8),
+                RowGridContentHeight = LayoutPx(48) * Math.Max(1, _commands.Count),
+                LogMinHeight = LayoutPx(60),
+                LogMaxHeight = LayoutPx(120),
+                ResultContentHeight = resultContent,
+                BottomBarHeight = bottomH
+            };
+            plan = LayoutPlan.Compute(ClientSize, inputs);
+            _outcomeShell.Padding = new Padding(0, LayoutPx(8), 0, baseResultBottomPad);
+            _root.Dock = DockStyle.None;
+            _root.Bounds = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height);
+            var origin = Point.Empty;
+            Place(_header, plan.Intro, origin);
+            Place(_rowsScroll, plan.Rows, origin);
+            Place(_outputHost, plan.Log, origin);
+            Place(_outcomeShell, plan.Result, origin);
+            _outcomeShell.AutoScroll = false;
+            _outcomeShell.AutoScrollMinSize = Size.Empty;
+            Place(_bottomBar, plan.BottomBar, origin);
+            PinGridRowPitch();
+
+            int remeasured = MeasureOutcomeShellHeight(innerW);
+            if (remeasured <= resultContent + 1) break;
+            resultContent = remeasured;
+        }
 
         _outputBox.MinimumSize = new Size(0, plan.Log.Height);
         _outputBox.MaximumSize = new Size(innerW, plan.Log.Height);
@@ -564,16 +694,20 @@ public sealed class MainForm : Form
 
     int MeasureOutcomeShellHeight(int innerW)
     {
-        if (_outcomeShell == null) return LayoutPx(72);
+        if (_outcomeShell == null || _outcomePanel == null) return LayoutPx(72);
         _outcomeShell.Width = innerW;
         RelayoutOutcomePanel();
-        int content = _outcomeHeader.Height + _outcomeHeader.Margin.Vertical;
-        foreach (var lbl in new[] { _outcomeReason, _outcomeNext, _outcomeCode, _outcomeElapsed })
+        int panelW = Math.Max(1, innerW - _outcomeShell.Padding.Horizontal);
+        _outcomePanel.Width = panelW;
+        _outcomePanel.PerformLayout();
+        int panelBottom = 0;
+        foreach (Control c in _outcomePanel.Controls)
         {
-            if (string.IsNullOrEmpty(lbl.Text)) continue;
-            content += Math.Max(lbl.Height, lbl.PreferredSize.Height) + lbl.Margin.Vertical;
+            if (!c.Visible) continue;
+            panelBottom = Math.Max(panelBottom, c.Bottom + c.Margin.Bottom);
         }
-        return _outcomeShell.Padding.Vertical + content;
+
+        return _outcomeShell.Padding.Vertical + panelBottom + LayoutPx(4);
     }
 
     void SyncRowsScrollAutoScroll()
@@ -595,21 +729,7 @@ public sealed class MainForm : Form
         _outputBox.Visible = hasOutput;
     }
 
-    int MeasureStatusColumnWidthPx()
-    {
-        int max = LayoutPx(40);
-        using var g = CreateGraphics();
-        var flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-        foreach (var c in _commands)
-        {
-            max = Math.Max(max, TextRenderer.MeasureText(g, c.Status.Text ?? "", c.Status.Font, Size.Empty, flags).Width);
-            if (!string.IsNullOrEmpty(c.StatusElapsed.Text))
-                max = Math.Max(max, TextRenderer.MeasureText(g, c.StatusElapsed.Text, c.StatusElapsed.Font, Size.Empty, flags).Width);
-            if (!string.IsNullOrEmpty(c.StatusCode.Text))
-                max = Math.Max(max, TextRenderer.MeasureText(g, c.StatusCode.Text, c.StatusCode.Font, Size.Empty, flags).Width);
-        }
-        return Math.Min(LayoutPx(200), max + LayoutPx(8));
-    }
+    int MeasureStatusColumnWidthPx() => LayoutPx(UiPresentation.StatusColumnLogicalWidth);
 
     void EnsureOutcomePrimaryTextVisible()
     {
@@ -634,42 +754,54 @@ public sealed class MainForm : Form
         int total = _grid.Width;
         if (total <= 0) total = _grid.ClientSize.Width;
         if (total <= 0) total = _rowsScroll.ClientSize.Width;
-        if (total <= 0) total = ClientSize.Width - Padding.Horizontal - LayoutPx(180 + 84 + 200) - 24;
+        if (total <= 0) total = ClientSize.Width - Padding.Horizontal - LayoutPx(180 + 84 + UiPresentation.StatusColumnLogicalWidth) - 24;
         int btn = (int)Math.Round(_grid.ColumnStyles[0].Width);
         int tag = (int)Math.Round(_grid.ColumnStyles[1].Width);
         int status = (int)Math.Round(_grid.ColumnStyles[3].Width);
-        return Math.Max(48, total - btn - tag - status - 12);
+        return Math.Max(48, total - btn - tag - status);
     }
 
     void RelayoutDescriptionColumns()
     {
         if (_commands.Count == 0) return;
+        _grid?.PerformLayout();
         int w = GetDescColumnWidthPx();
-        bool singleLine = MinimumSize.Width > 0 && Size.Width <= MinimumSize.Width + 2
-                          && Size.Height <= MinimumSize.Height + 2;
-        int lineH = LayoutPx(18);
+        int lineH = Math.Max(LayoutPx(18), Font.Height);
+        var singleFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         foreach (var c in _commands)
         {
             if (c.DescriptionLabel == null) continue;
-            int cellW = c.MiddleColumn?.ClientSize.Width ?? w;
-            if (cellW <= 0) cellW = w;
-            int lineContentW = Math.Max(LayoutPx(32), Math.Min(w, cellW));
-            int descW = Math.Max(LayoutPx(24), lineContentW - 2);
-            if (c.DescLine != null)
-            {
-                c.DescLine.MaximumSize = new Size(lineContentW, lineH);
-                c.DescLine.Size = new Size(lineContentW, lineH);
-            }
-            bool oneLine = singleLine;
+            int cellW = c.MiddleColumn?.ClientSize.Width ?? 0;
+            int descW = Math.Max(LayoutPx(24), cellW > 0 ? cellW : w);
+            int textW = TextRenderer.MeasureText(c.Description ?? "", Font, Size.Empty, singleFlags).Width;
+            bool oneLine = textW <= descW;
+            c.DescriptionLabel.AutoEllipsis = false;
+            c.DescriptionLabel.UseMnemonic = false;
+            _toolTip.SetToolTip(c.DescriptionLabel, null);
             if (oneLine)
             {
-                StatusTextLayout.ApplySingleLineLabel(c.DescriptionLabel, c.Description, descW, Font, lineH);
-                _toolTip.SetToolTip(c.DescriptionLabel, c.Description);
+                c.DescriptionLabel.AutoSize = false;
+                c.DescriptionLabel.Font = Font;
+                c.DescriptionLabel.Text = c.Description ?? "";
+                c.DescriptionLabel.MaximumSize = new Size(descW, lineH);
+                c.DescriptionLabel.Size = new Size(descW, lineH);
+                if (c.DescLine != null)
+                {
+                    c.DescLine.MaximumSize = new Size(descW, lineH);
+                    c.DescLine.Size = new Size(descW, lineH);
+                }
             }
             else
             {
+                int wrapH = Math.Min(LayoutPx(40), Math.Max(lineH * 2, StatusTextLayout.RequiredHeight(c.Description, Font, descW)));
                 StatusTextLayout.ApplyWrappedLabel(c.DescriptionLabel, c.Description, descW, Font);
-                _toolTip.SetToolTip(c.DescriptionLabel, null);
+                c.DescriptionLabel.AutoEllipsis = false;
+                c.DescriptionLabel.Height = Math.Min(c.DescriptionLabel.Height, wrapH);
+                if (c.DescLine != null)
+                {
+                    c.DescLine.MaximumSize = new Size(descW, c.DescriptionLabel.Height);
+                    c.DescLine.Size = new Size(descW, c.DescriptionLabel.Height);
+                }
             }
         }
         _grid?.PerformLayout();
@@ -692,16 +824,16 @@ public sealed class MainForm : Form
         _grid.ColumnStyles[2].SizeType = SizeType.Absolute;
         _grid.ColumnStyles[2].Width = Math.Max(LayoutPx(48), gridW - btn - tag - status);
         int statusW = status;
-        int middleW = Math.Max(LayoutPx(48), gridW - btn - tag - status);
         foreach (var c in _commands)
         {
-            c.Status.MaximumSize = new Size(statusW, 0);
-            c.StatusElapsed.MaximumSize = new Size(statusW, 0);
-            c.StatusCode.MaximumSize = new Size(statusW, 0);
+            int inner = Math.Max(8, statusW - LayoutPx(8));
+            c.Status.MaximumSize = new Size(inner, LayoutPx(48));
+            c.StatusElapsed.MaximumSize = new Size(inner, LayoutPx(48));
+            c.StatusCode.MaximumSize = new Size(inner, LayoutPx(48));
             if (c.Bar != null)
             {
-                c.Bar.MaximumSize = new Size(middleW, c.Bar.Height);
-                if (c.Bar.Width > middleW) c.Bar.Width = middleW;
+                c.Bar.Visible = false;
+                c.Bar.MaximumSize = new Size(Math.Max(1, statusW - LayoutPx(12)), LayoutPx(4));
             }
         }
     }
@@ -759,6 +891,7 @@ public sealed class MainForm : Form
         {
             _manualPanelCommand = cmd;
             DisplayCommandOutcome(cmd);
+            RunLayoutPass();
         }
     }
 
@@ -801,13 +934,11 @@ public sealed class MainForm : Form
         _cancel.Enabled = true;
         _cancel.Visible = true;
 
-        cmd.Bar.Visible = true;
-        cmd.Bar.Style = ProgressBarStyle.Marquee;
-        cmd.Bar.MarqueeAnimationSpeed = 30;
+        cmd.Bar.Visible = false;
+        cmd.Bar.Style = ProgressBarStyle.Continuous;
         cmd.Bar.Value = 0;
-        cmd.Status.ForeColor = SystemColors.ControlText;
-        cmd.Status.Text = "Starting…";
-        cmd.StatusElapsed.Text = "";
+        _runWatch = Stopwatch.StartNew();
+        ShowRunningStatus(cmd);
         cmd.StatusCode.Text = "";
         cmd.OutputCapture.Clear();
         RefreshOutputBox(cmd);
@@ -844,6 +975,7 @@ public sealed class MainForm : Form
             _proc = null;
         }
         sw.Stop();
+        _runWatch?.Stop();
 
         cmd.Bar.Style = ProgressBarStyle.Continuous;
         string elapsed = sw.Elapsed.ToString(@"h\:mm\:ss");
@@ -932,15 +1064,9 @@ public sealed class MainForm : Form
         BeginInvoke(() =>
         {
             if (pct.HasValue)
-            {
-                if (cmd.Bar.Style != ProgressBarStyle.Continuous) cmd.Bar.Style = ProgressBarStyle.Continuous;
                 cmd.Bar.Value = Math.Clamp((int)(pct.Value * 10), 0, cmd.Bar.Maximum);
-                cmd.Status.Text = $"Running… {pct.Value.ToString("0.#", CultureInfo.InvariantCulture)}%";
-            }
-            else if (_running == cmd)
-            {
-                cmd.Status.Text = "Running…";
-            }
+            if (_running == cmd)
+                ShowRunningStatus(cmd);
             if (!progressOnly)
             {
                 AppendSessionLog(text);
@@ -956,8 +1082,11 @@ public sealed class MainForm : Form
         var (summary, color) = UiPresentation.StatusPresentation(explanation, exitCode, cancelled);
 
         cmd.Status.Text = summary;
-        cmd.StatusElapsed.Text = elapsed;
-        cmd.Status.ForeColor = color;
+        cmd.StatusElapsed.Text = string.IsNullOrWhiteSpace(elapsed) ? "" : elapsed;
+        cmd.StatusElapsed.Visible = !string.IsNullOrWhiteSpace(elapsed);
+        cmd.Status.ForeColor = UiPresentation.StatusForeColorForSummary(summary, color);
+        cmd.Status.Font = UiPresentation.StatusFontForSummary(summary, Font);
+        cmd.Bar.Visible = false;
 
         if (explanation.TreatAsSuccess && !cancelled)
             cmd.Bar.Value = cmd.Bar.Maximum;
@@ -970,10 +1099,8 @@ public sealed class MainForm : Form
 
         string hex = UiPresentation.StatusColumnHexCode(exitCode, explanation);
         cmd.StatusCode.Text = hex;
-        if (!string.IsNullOrEmpty(code))
-            _toolTip.SetToolTip(cmd.StatusCode, code);
-        else
-            _toolTip.SetToolTip(cmd.StatusCode, null);
+        string tip = !string.IsNullOrEmpty(code) ? code : hex;
+        _toolTip.SetToolTip(cmd.Status, string.IsNullOrEmpty(tip) ? null : tip);
 
         cmd.StoredOutcome = new CommandOutcome
         {
@@ -1014,6 +1141,7 @@ public sealed class MainForm : Form
             DisplayCommandOutcome(_defaultPanelCommand);
         else
             DisplayCommandOutcome(justFinished);
+        RunLayoutPass();
     }
 
     void DisplayCommandOutcome(RepairCommand cmd)
@@ -1023,17 +1151,22 @@ public sealed class MainForm : Form
         var o = cmd.StoredOutcome;
         _panelReason = o.Reason;
         _panelNext = o.NextStep ?? "";
-        _panelCode = string.IsNullOrEmpty(o.RawCode) && cmd.StoredOutcome.ExitCode != 0
-            ? ErrorExplainer.FormatRawCode(cmd.StoredOutcome.ExitCode)
-            : o.RawCode ?? "";
+        _panelCode = !string.IsNullOrEmpty(o.RawCode)
+            ? o.RawCode
+            : ErrorExplainer.FormatRawCode(cmd.StoredOutcome.ExitCode);
         _panelElapsed = o.Elapsed ?? "";
-        _outcomeState.Text = o.Summary;
+        _panelNext = "";
+        _panelCode = UiPresentation.FormatOutcomeMetaLine(o.ExitCode, _panelElapsed);
+        bool cancelled = string.Equals(o.Summary, "Cancelled", StringComparison.Ordinal);
+        _outcomeState.Text = UiPresentation.OutcomeTitleText(o.Explanation, o.ExitCode, cancelled);
         _outcomeState.ForeColor = o.StatusColor;
         _outcomeTitleRest.Text = string.IsNullOrEmpty(_outcomeState.Text)
             ? cmd.Title
             : $"\u2014 {cmd.Title}";
-        _outcomeElapsed.Text = string.IsNullOrEmpty(_panelElapsed) ? "" : $"Time: {_panelElapsed}";
-        _outcomeElapsed.Font = new Font("Segoe UI", 9f, FontStyle.Regular);
+        _outcomeNext.Text = "";
+        _outcomeNext.Visible = false;
+        _outcomeElapsed.Text = "";
+        _outcomeElapsed.Visible = false;
         RelayoutOutcomeHeader();
         RelayoutOutcomePanel();
     }
@@ -1043,8 +1176,7 @@ public sealed class MainForm : Form
     void OnOutcomeHeaderPaint(object sender, PaintEventArgs e)
     {
         if (_outcomeHeader == null) return;
-        var ink = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine
-                  | TextFormatFlags.VerticalCenter;
+        var ink = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         int inset = OutcomeBodyTextInsetPx();
         int boundsH = _outcomeHeader.ClientSize.Height;
         int boundsW = _outcomeHeader.ClientSize.Width;
@@ -1100,36 +1232,74 @@ public sealed class MainForm : Form
     {
         if (_outcomePanel == null) return;
         int w = GetOutcomeTextWidthPx();
-        ApplyWrapped(_outcomeReason, _panelReason, Font, w);
-        ApplyWrapped(_outcomeNext, _panelNext, Font, w);
-        var codeFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        if (string.IsNullOrEmpty(_panelCode))
-        {
-            _outcomeCode.Text = "";
-            _outcomeCode.Size = new Size(w, 0);
-        }
-        else
-        {
-            _outcomeCode.AutoEllipsis = false;
-            _outcomeCode.UseMnemonic = false;
-            _outcomeCode.UseCompatibleTextRendering = false;
-            _outcomeCode.Font = codeFont;
-            _outcomeCode.ForeColor = UiPresentation.DescriptionForeColor;
-            _outcomeCode.Text = _panelCode;
-            _outcomeCode.AutoSize = true;
-            _outcomeCode.MaximumSize = new Size(w, 0);
-        }
+        ApplyWrappedTight(_outcomeReason, _panelReason, Font, w);
+        _outcomeReason.Margin = new Padding(0, 0, 0, LayoutPx(4));
+        ConfigureOutcomeDetailLine(_outcomeNext, "", w, Font);
+        var metaFont = new Font("Segoe UI", 9f, FontStyle.Regular);
+        ConfigureOutcomeDetailLine(_outcomeCode, _panelCode, w, metaFont);
+        _outcomeCode.Margin = Padding.Empty;
+        ConfigureOutcomeDetailLine(_outcomeElapsed, "", w, Font);
         foreach (var lbl in new[] { _outcomeReason, _outcomeNext })
         {
             lbl.AutoEllipsis = false;
             lbl.MaximumSize = new Size(w, 0);
         }
-        if (!string.IsNullOrEmpty(_outcomeElapsed.Text))
-        {
-            _outcomeElapsed.MaximumSize = new Size(w, 0);
-            _outcomeElapsed.AutoSize = true;
-        }
+        CompactOutcomePanelRows();
         RelayoutOutcomeHeader();
+    }
+
+    void CompactOutcomePanelRows()
+    {
+        for (int i = 1; i < _outcomePanel.RowStyles.Count; i++)
+            _outcomePanel.RowStyles[i] = new RowStyle(SizeType.AutoSize);
+
+        int row = 1;
+        _outcomePanel.SetCellPosition(_outcomeReason, new TableLayoutPanelCellPosition(0, row));
+        row++;
+        if (_outcomeNext.Visible)
+        {
+            _outcomePanel.SetCellPosition(_outcomeNext, new TableLayoutPanelCellPosition(0, row));
+            row++;
+        }
+        else
+        {
+            _outcomePanel.SetCellPosition(_outcomeNext, new TableLayoutPanelCellPosition(0, 4));
+            _outcomePanel.RowStyles[4] = new RowStyle(SizeType.Absolute, 0);
+        }
+
+        if (_outcomeCode.Visible)
+        {
+            _outcomePanel.SetCellPosition(_outcomeCode, new TableLayoutPanelCellPosition(0, row));
+            row++;
+        }
+
+        if (_outcomeElapsed.Visible)
+            _outcomePanel.SetCellPosition(_outcomeElapsed, new TableLayoutPanelCellPosition(0, row));
+
+        _outcomePanel.PerformLayout();
+    }
+
+    void ConfigureOutcomeDetailLine(Label label, string text, int widthPx, Font font)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            label.Text = "";
+            label.Visible = false;
+            label.Margin = Padding.Empty;
+            label.Size = new Size(widthPx, 0);
+            return;
+        }
+
+        label.Visible = true;
+        label.AutoEllipsis = false;
+        label.UseMnemonic = false;
+        label.UseCompatibleTextRendering = false;
+        label.Font = font;
+        label.ForeColor = UiPresentation.DescriptionForeColor;
+        label.Text = text;
+        label.AutoSize = true;
+        label.MaximumSize = new Size(widthPx, 0);
+        label.Margin = new Padding(0, 0, 0, 2);
     }
 
     public void RelayoutOutcomePanelForTest() => RelayoutOutcomePanel();
@@ -1137,6 +1307,8 @@ public sealed class MainForm : Form
     {
         RunLayoutPass();
         UpdateOutputPlaceholder();
+        if (_testLogicalClientW > 0)
+            SyncNativeClientSizeForTest();
     }
     public RepairCommand PanelCommandForTest => _panelCommand;
     public void ShowPanelAfterRunForTest(RepairCommand justFinished) => ShowPanelAfterRun(justFinished);
@@ -1145,6 +1317,9 @@ public sealed class MainForm : Form
         var shell = RectangleToClient(_outcomeShell.RectangleToScreen(_outcomeShell.ClientRectangle));
         return ClientSize.Height - shell.Bottom - Padding.Bottom;
     }
+
+    public int OutcomeShellContentHeightPxForTest() =>
+        MeasureOutcomeShellHeight(Math.Max(1, ClientSize.Width - Padding.Horizontal));
     public void SelectRowForTest(RepairCommand cmd) => SelectRow(cmd);
 
     public string OutcomeReasonTextForTest => _outcomeReason?.Text ?? "";
@@ -1250,18 +1425,20 @@ public sealed class MainForm : Form
     {
         if (_testLogicalClientW <= 0 || !IsHandleCreated) return;
         var target = TargetTestClientSize();
-        if (NativeClientSizeForTest() == target) return;
-
-        uint dpi = (uint)Math.Max(96, _testTargetDpi > 0 ? _testTargetDpi : DeviceDpi);
-        var frame = new NativeRect { Left = 0, Top = 0, Right = target.Width, Bottom = target.Height };
-        if (AdjustWindowRectExForDpi(ref frame, (uint)CreateParams.Style, bMenu: false, (uint)CreateParams.ExStyle, dpi))
+        if (NativeClientSizeForTest() != target)
         {
-            int outerW = frame.Right - frame.Left;
-            int outerH = frame.Bottom - frame.Top;
-            var b = Bounds;
-            SetBounds(b.X, b.Y, outerW, outerH, BoundsSpecified.Size);
+            uint dpi = (uint)Math.Max(96, _testTargetDpi > 0 ? _testTargetDpi : DeviceDpi);
+            var frame = new NativeRect { Left = 0, Top = 0, Right = target.Width, Bottom = target.Height };
+            if (AdjustWindowRectExForDpi(ref frame, (uint)CreateParams.Style, bMenu: false, (uint)CreateParams.ExStyle, dpi))
+            {
+                int outerW = frame.Right - frame.Left;
+                int outerH = frame.Bottom - frame.Top;
+                var b = Bounds;
+                SetBounds(b.X, b.Y, outerW, outerH, BoundsSpecified.Size);
+            }
         }
 
+        if (ClientSize == target) return;
         ClientSize = target;
         PerformLayout();
         Application.DoEvents();
@@ -1283,7 +1460,7 @@ public sealed class MainForm : Form
         FinishTestViewportLayout();
     }
 
-    /// <summary>Matches real minimum window: outer bounds at logical 860×640, not client-forced size.</summary>
+    /// <summary>Matches real minimum window: outer bounds at logical 860×660, not client-forced size.</summary>
     public void ConfigureTestMinimumOuter(int logicalOuterW, int logicalOuterH, int targetDpi)
     {
         AutoScaleMode = AutoScaleMode.None;
@@ -1319,7 +1496,7 @@ public sealed class MainForm : Form
         if (_testTargetDpi <= 0) return;
         int buttonH = LayoutPx(40);
         int btnW = LayoutPx(172);
-        int statusW = LayoutPx(200);
+        int statusW = LayoutPx(UiPresentation.StatusColumnLogicalWidth);
         int barH = LayoutPx(20);
         int bottomBtnH = LayoutPx(32);
 
@@ -1338,7 +1515,7 @@ public sealed class MainForm : Form
         {
             _grid.ColumnStyles[0].Width = LayoutPx(180);
             _grid.ColumnStyles[1].Width = MeasureStartHereTagColumnWidthPx();
-            _grid.ColumnStyles[3].Width = LayoutPx(200);
+            _grid.ColumnStyles[3].Width = LayoutPx(UiPresentation.StatusColumnLogicalWidth);
         }
 
         foreach (Control child in _bottomBar.Controls)
@@ -1402,8 +1579,10 @@ public sealed class MainForm : Form
         if (!_testDpiScaled && Math.Abs(factor - 1f) > 0.02f)
         {
             Scale(new SizeF(factor, factor));
-            _testDpiScaled = true;
         }
+
+        ApplyTestDpi(targetDpi);
+        RescaleCommandChromeForTestDpi();
         OnFormDpiChanged();
     }
 
@@ -1415,6 +1594,19 @@ public sealed class MainForm : Form
             return;
         }
         StatusTextLayout.ApplyWrappedLabel(label, text, widthPx, font);
+    }
+
+    static void ApplyWrappedTight(Label label, string text, Font font, int widthPx)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            ClearWrapped(label, widthPx);
+            return;
+        }
+
+        StatusTextLayout.ApplyWrappedLabel(label, text, widthPx, font);
+        var measured = StatusTextLayout.MeasureWrapped(text, font, widthPx);
+        label.Height = Math.Max(font.Height, measured.Height);
     }
 
     static void ClearWrapped(Label label, int widthPx)
@@ -1431,6 +1623,60 @@ public sealed class MainForm : Form
         ApplyExplanation(cmd, explanation, exitCode, elapsed, cancelled: false);
         DisplayCommandOutcome(cmd);
         RunLayoutPass();
+    }
+
+    public void ApplyRowStatusForTest(RepairCommand cmd, RepairResultExplanation explanation, string elapsed, int exitCode = 0)
+    {
+        ApplyExplanation(cmd, explanation, exitCode, elapsed, cancelled: false);
+        RunLayoutPass();
+    }
+
+    public void PreviewRunningRowForTest(RepairCommand cmd, double pct = 45.0)
+    {
+        cmd.Bar.Visible = false;
+        cmd.Bar.Style = ProgressBarStyle.Continuous;
+        cmd.Bar.Value = Math.Clamp((int)(pct * 10), 0, cmd.Bar.Maximum);
+        cmd.Status.Text = "Running";
+        cmd.Status.ForeColor = UiPresentation.StatusRunningForeColor;
+        cmd.Status.Font = UiPresentation.StatusFontForSummary("Running", Font);
+        cmd.StatusElapsed.Text = "0:01:12";
+        cmd.StatusElapsed.Visible = true;
+        RunLayoutPass();
+    }
+
+    public void SetSampleOutputForTest(RepairCommand cmd, string text)
+    {
+        cmd.OutputCapture.Clear();
+        if (!string.IsNullOrEmpty(text))
+            cmd.OutputCapture.Append(text);
+        _displayedOutputCommand = cmd;
+        RefreshOutputBox(cmd);
+    }
+
+    void ShowRunningStatus(RepairCommand cmd)
+    {
+        cmd.Bar.Visible = false;
+        cmd.Status.Text = "Running";
+        cmd.Status.ForeColor = UiPresentation.StatusRunningForeColor;
+        cmd.Status.Font = UiPresentation.StatusFontForSummary("Running", Font);
+        var elapsed = _runWatch?.Elapsed ?? TimeSpan.Zero;
+        cmd.StatusElapsed.Text = elapsed.ToString(@"h\:mm\:ss");
+        cmd.StatusElapsed.Visible = true;
+        if (_grid != null)
+            LayoutStatusInRow(cmd, LayoutPx(UiPresentation.RowPitchLogicalPx));
+    }
+
+    public int RowPitchPxForTest() => LayoutPx(UiPresentation.RowPitchLogicalPx);
+
+    public Rectangle CommandRowClientBoundsForTest(RepairCommand cmd)
+    {
+        var btn = cmd?.RunButton;
+        if (btn == null || _grid == null) return Rectangle.Empty;
+        var r = RectangleToClient(btn.RectangleToScreen(btn.ClientRectangle));
+        int pitch = LayoutPx(UiPresentation.RowPitchLogicalPx);
+        int top = r.Top - Math.Max(0, (pitch - r.Height) / 2);
+        var grid = RectangleToClient(_grid.RectangleToScreen(_grid.ClientRectangle));
+        return new Rectangle(grid.Left, top, grid.Width, pitch);
     }
 
     public RepairCommand GetCommandByTitle(string title)

@@ -23,13 +23,11 @@ public class MainFormMinimumSizeTests
         form.PrepareForClientScreenshotForTest();
 
         AssertOutcomeFieldInsideShell(form, form.OutcomeReasonForTest, "reason");
-        AssertOutcomeFieldInsideShell(form, form.OutcomeNextForTest, "next step");
-        AssertOutcomeFieldInsideShell(form, form.OutcomeCodeForTest, "raw code");
-        AssertOutcomeFieldInsideShell(form, form.OutcomeElapsedForTest, "elapsed");
+        AssertOutcomeFieldInsideShell(form, form.OutcomeCodeForTest, "meta line");
 
-        Assert.Contains("repair source", form.OutcomeNextForTest.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("repair source", form.OutcomeReasonTextForTest, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("0x800F081F", form.OutcomeCodeForTest.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("1:05:00", form.OutcomeElapsedForTest.Text, StringComparison.Ordinal);
+        Assert.Contains("1:05:00", form.OutcomeCodeForTest.Text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -49,9 +47,7 @@ public class MainFormMinimumSizeTests
         form.RunLayoutPassForTest();
 
         AssertOutcomeFieldInsideShell(form, form.OutcomeReasonForTest, "reason");
-        AssertOutcomeFieldInsideShell(form, form.OutcomeNextForTest, "next step");
-        AssertOutcomeFieldInsideShell(form, form.OutcomeCodeForTest, "raw code");
-        AssertOutcomeFieldInsideShell(form, form.OutcomeElapsedForTest, "elapsed");
+        AssertOutcomeFieldInsideShell(form, form.OutcomeCodeForTest, "meta line");
     }
 
     [Fact]
@@ -59,7 +55,7 @@ public class MainFormMinimumSizeTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        using var form = FormScreenshotHelper.ShowFormAtMinimumOuter(860, 640, 96);
+        using var form = FormScreenshotHelper.ShowFormAtMinimumOuter(860, 660, 96);
         form.RunLayoutPassForTest();
         Assert.True(form.IsSfcRowVisibleInRowsViewportForTest(),
             "At minimum size the SFC row should be visible or a vertical scrollbar should indicate more commands");

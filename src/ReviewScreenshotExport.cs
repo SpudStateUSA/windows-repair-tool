@@ -11,7 +11,7 @@ public static class ReviewScreenshotExport
 {
     static readonly (int W, int H, bool MinimumOuter)[] Combos =
     {
-        (860, 640, true),
+        (860, 660, true),
         (980, 760, false)
     };
 

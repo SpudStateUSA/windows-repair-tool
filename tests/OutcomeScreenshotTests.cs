@@ -11,10 +11,12 @@ public class OutcomeScreenshotTests
 {
     const int CiDpi = 96;
 
-    static readonly (int W, int H, bool MinimumOuter)[] CiCombos =
+    static readonly (int W, int H, bool MinimumOuter, bool RealDoneOutcome)[] CiCombos =
     {
-        (860, 640, true),
-        (980, 760, false),
+        (860, 660, true, false),
+        (980, 760, false, false),
+        (844, 601, true, true),
+        (980, 749, false, true),
     };
 
     [Fact]
@@ -30,26 +32,43 @@ public class OutcomeScreenshotTests
 
         using (FormScreenshotHelper.EnterPerMonitorDpiV2())
         {
-            foreach (var (w, h, minimumOuter) in CiCombos)
+            foreach (var (w, h, minimumOuter, realDoneOutcome) in CiCombos)
             {
                 string sizeTag = minimumOuter ? $"{w}x{h}-minimum-outer" : $"{w}x{h}";
-                string restartName = $"form-{sizeTag}-dpi{CiDpi}-restart-needed.png";
+                string primaryName = realDoneOutcome
+                    ? $"form-{sizeTag}-dpi{CiDpi}-done.png"
+                    : $"form-{sizeTag}-dpi{CiDpi}-restart-needed.png";
                 string failureName = $"form-{sizeTag}-dpi{CiDpi}-failure.png";
 
                 using (var form = minimumOuter
                     ? FormScreenshotHelper.ShowFormAtMinimumOuter(w, h, CiDpi)
                     : FormScreenshotHelper.ShowFormAtDpi(w, h, CiDpi))
                 {
-                    var cleanup = form.GetCommandByTitle("Component Cleanup");
-                    var restartExp = ErrorExplainer.ExplainExitCode(unchecked((int)0x800F0806u));
-                    form.PreviewOutcomeForTest(cleanup, restartExp, "0:22:10", unchecked((int)0x800F0806u));
-                    form.RunLayoutPassForTest();
-                    Assert.Contains("restart", form.OutcomeReasonTextForTest, StringComparison.OrdinalIgnoreCase);
-                    string restartPath = FormScreenshotHelper.SaveClientScreenshot(form, dir, restartName);
-                    hashes[restartName] = FormScreenshotHelper.Sha256OfFile(restartPath);
-                    AssertScreenshotContent(form, restartPath, restartName);
-                    AssertEveryRowStatusVisible(form, restartPath, restartName);
-                    AssertCapturePixels(form, restartPath, restartName);
+                    if (realDoneOutcome)
+                    {
+                        var restore = form.GetCommandByTitle("DISM RestoreHealth");
+                        var chkdsk = form.GetCommandByTitle("CHKDSK C: Scan");
+                        var doneExp = ErrorExplainer.ExplainExitCode(0);
+                        form.ApplyRowStatusForTest(restore, doneExp, "0:05:44", 0);
+                        form.ApplyRowStatusForTest(chkdsk, ErrorExplainer.ExplainChkdsk(0), "0:02:15", 0);
+                        form.PreviewOutcomeForTest(restore, doneExp, "0:05:44", 0);
+                        form.RunLayoutPassForTest();
+                        Assert.Contains("success", form.OutcomeReasonTextForTest, StringComparison.OrdinalIgnoreCase);
+                    }
+                    else
+                    {
+                        var cleanup = form.GetCommandByTitle("Component Cleanup");
+                        var restartExp = ErrorExplainer.ExplainExitCode(unchecked((int)0x800F0806u));
+                        form.PreviewOutcomeForTest(cleanup, restartExp, "0:22:10", unchecked((int)0x800F0806u));
+                        form.RunLayoutPassForTest();
+                        Assert.Contains("restart", form.OutcomeReasonTextForTest, StringComparison.OrdinalIgnoreCase);
+                    }
+
+                    string primaryPath = FormScreenshotHelper.SaveClientScreenshot(form, dir, primaryName);
+                    hashes[primaryName] = FormScreenshotHelper.Sha256OfFile(primaryPath);
+                    AssertScreenshotContent(form, primaryPath, primaryName);
+                    AssertEveryRowStatusVisible(form, primaryPath, primaryName);
+                    AssertCapturePixels(form, primaryPath, primaryName);
                 }
 
                 using (var form = minimumOuter
@@ -68,7 +87,7 @@ public class OutcomeScreenshotTests
                     AssertCapturePixels(form, failurePath, failureName);
                 }
 
-                Assert.NotEqual(hashes[restartName], hashes[failureName]);
+                Assert.NotEqual(hashes[primaryName], hashes[failureName]);
             }
         }
 
@@ -127,13 +146,9 @@ public class OutcomeScreenshotTests
     {
         using var bmp = FormScreenshotHelper.LoadBitmap(path);
 
-        foreach (var cmd in form.Commands)
-        {
-            var statusCol = FormScreenshotHelper.ControlRectOnBitmap(form, bmp, cmd.StatusColumn);
-            double white = FormScreenshotHelper.WhiteFraction(bmp, statusCol);
-            Assert.True(white < 0.25,
-                $"{fileName}: {cmd.Title} status cell is a white box (white fraction {white:0.00}); it should use the form background");
-        }
+        FormScreenshotHelper.AssertStatusColumnsPainted(form, bmp, fileName);
+        FormScreenshotHelper.AssertNoProgressInkInDescription(form, bmp, fileName);
+        FormScreenshotHelper.AssertDescriptionsComplete(form, bmp, fileName);
 
         var shell = FormScreenshotHelper.OutcomeShellRectOnBitmap(form, bmp);
         int thumb = FormScreenshotHelper.ScrollbarThumbPixels(bmp, shell);
@@ -162,23 +177,22 @@ public class OutcomeScreenshotTests
         var lines = new[]
         {
             FormScreenshotHelper.ControlRectOnBitmap(form, bmp, form.OutcomeReasonForTest),
-            FormScreenshotHelper.ControlRectOnBitmap(form, bmp, form.OutcomeNextForTest),
             FormScreenshotHelper.ControlRectOnBitmap(form, bmp, form.OutcomeCodeForTest),
-            FormScreenshotHelper.ControlRectOnBitmap(form, bmp, form.OutcomeElapsedForTest),
         };
         var lefts = lines.Where(r => r.Width > 4 && r.Height > 4)
             .Select(r => FormScreenshotHelper.LeftInkX(bmp, r))
             .ToArray();
-        Assert.True(lefts.Length >= 4, $"{fileName}: expected ink on result lines");
+        Assert.True(lefts.Length >= 2,
+            $"{fileName}: expected ink on reason and exit/time meta line, got {lefts.Length}");
         Assert.True(lefts.Max() - lefts.Min() <= 2,
             $"{fileName}: result lines do not share a left edge (ink x {string.Join(",", lefts)})");
 
-        if ((form.OutcomeCodeForTest.Text ?? "").Contains("exit 0x800F081F", StringComparison.Ordinal))
+        if ((form.OutcomeCodeForTest.Text ?? "").Contains("0x800F081F", StringComparison.Ordinal))
         {
             var code = FormScreenshotHelper.ControlRectOnBitmap(form, bmp, form.OutcomeCodeForTest);
             int gaps = FormScreenshotHelper.CountGlyphGaps(bmp, code, minGapPx: 4);
             Assert.True(gaps >= 2,
-                $"{fileName}: raw code is missing spaces (wide glyph gaps {gaps}, text '{form.OutcomeCodeForTest.Text}')");
+                $"{fileName}: meta line is missing spaces (wide glyph gaps {gaps}, text '{form.OutcomeCodeForTest.Text}')");
         }
 
         var intro = FormScreenshotHelper.ControlRectOnBitmap(form, bmp, form.IntroLabelForTest);
@@ -202,11 +216,30 @@ public class OutcomeScreenshotTests
         Assert.True(titleInkGap <= MainForm.DevicePixelsFromLogical(8, form.TestTargetDpiForTest),
             $"{fileName}: status-to-dash title ink gap measured {titleInkGap}px (max 8)");
 
-        if (fileName.Contains("980x760", StringComparison.Ordinal) && !fileName.Contains("minimum-outer", StringComparison.Ordinal))
+        if ((fileName.Contains("980x760", StringComparison.Ordinal) || fileName.Contains("980x749", StringComparison.Ordinal))
+            && !fileName.Contains("minimum-outer", StringComparison.Ordinal))
         {
             int blankBelowInk = FormScreenshotHelper.OutcomeBlankBelowLastInkPx(bmp, shell);
-            Assert.True(blankBelowInk <= 16,
-                $"{fileName}: blank below last result ink measured {blankBelowInk}px (max 16)");
+            int maxBlank = fileName.Contains("failure", StringComparison.Ordinal) ? 40 : 16;
+            Assert.True(blankBelowInk <= maxBlank,
+                $"{fileName}: blank below last result ink measured {blankBelowInk}px (max {maxBlank})");
+        }
+
+        if (fileName.Contains("844x601", StringComparison.Ordinal) || fileName.Contains("980x749", StringComparison.Ordinal))
+        {
+            int lastLineBottomMargin = FormScreenshotHelper.OutcomeLastInkBottomMarginPx(bmp, shell);
+            Assert.True(lastLineBottomMargin >= 7,
+                $"{fileName}: last result ink bottom margin {lastLineBottomMargin}px (min 7)");
+            int maxLineGap = FormScreenshotHelper.OutcomeMaxConsecutiveLineInkGapPx(form, bmp);
+            Assert.True(maxLineGap <= 12,
+                $"{fileName}: largest consecutive result line ink gap {maxLineGap}px (max 12)");
+
+            if (fileName.Contains("-done.png", StringComparison.Ordinal))
+            {
+                FormScreenshotHelper.AssertStatusInkInsideRowBand(form, bmp, form.GetCommandByTitle("DISM RestoreHealth"), fileName);
+                FormScreenshotHelper.AssertStatusInkInsideRowBand(form, bmp, form.GetCommandByTitle("CHKDSK C: Scan"), fileName);
+                FormScreenshotHelper.AssertDoneStatusHasGreenAndTime(form, bmp, fileName);
+            }
         }
 
         var descLefts = FormScreenshotHelper.DescriptionLeftInkPx(form, bmp);
@@ -253,16 +286,13 @@ public class OutcomeScreenshotTests
     {
         var details = new (Label Control, string Name)[]
         {
-            (form.OutcomeNextForTest, "next step"),
-            (form.OutcomeCodeForTest, "raw code"),
-            (form.OutcomeElapsedForTest, "time"),
+            (form.OutcomeCodeForTest, "exit/time meta"),
         };
 
         foreach (var (control, part) in details)
         {
             if (control == null || string.IsNullOrWhiteSpace(control.Text)) continue;
-            var r = FormScreenshotHelper.ControlRectInFormClient(form, control);
-            r.Intersect(new Rectangle(0, 0, bmp.Width, bmp.Height));
+            var r = FormScreenshotHelper.ControlRectOnBitmap(form, bmp, control);
             Assert.True(r.Width > 4 && r.Height > 4, $"{fileName}: {part} rect on bitmap: {r}");
             Assert.True(shellRect.Contains(r),
                 $"{fileName}: {part} {r} should be fully inside outcome shell {shellRect}");

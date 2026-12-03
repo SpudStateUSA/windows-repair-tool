@@ -26,6 +26,18 @@ public class UiPresentationTests
     }
 
     [Fact]
+    public void Failure_column_is_failed_and_title_keeps_couldnt_repair()
+    {
+        var exp = ErrorExplainer.ExplainExitCode(unchecked((int)0x800F081Fu));
+        var (summary, _) = UiPresentation.StatusPresentation(exp, unchecked((int)0x800F081Fu), cancelled: false);
+        Assert.Equal("Failed", summary);
+        Assert.Equal("Couldn't repair", UiPresentation.OutcomeTitleText(exp, unchecked((int)0x800F081Fu), cancelled: false));
+        var done = ErrorExplainer.ExplainExitCode(0);
+        Assert.Equal("Done", UiPresentation.StatusPresentation(done, 0, cancelled: false).Summary);
+        Assert.Equal("Done", UiPresentation.OutcomeTitleText(done, 0, cancelled: false));
+    }
+
+    [Fact]
     public void Outcome_severity_orders_failure_above_restart_above_success()
     {
         var success = ErrorExplainer.ExplainSfcOutput("Windows Resource Protection did not find any integrity violations.");

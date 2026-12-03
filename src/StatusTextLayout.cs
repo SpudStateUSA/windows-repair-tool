@@ -49,7 +49,7 @@ public static class StatusTextLayout
     {
         label.Font = font;
         label.Text = text ?? "";
-        label.AutoEllipsis = true;
+        label.AutoEllipsis = false;
         label.AutoSize = false;
         label.MaximumSize = new Size(widthPx, lineHeightPx);
         label.Size = new Size(widthPx, lineHeightPx);

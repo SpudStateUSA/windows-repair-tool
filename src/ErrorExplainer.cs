@@ -22,7 +22,7 @@ public sealed class RepairResultExplanation
 
 public static class ErrorExplainer
 {
-    public const int StatusColumnWidthPx = 200;
+    public const int StatusColumnWidthPx = 110;
 
     static readonly Dictionary<uint, (string Reason, string Next, bool Success)> HResultMap = new()
     {

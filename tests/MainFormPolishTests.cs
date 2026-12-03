@@ -74,7 +74,8 @@ public class MainFormPolishTests
         var restore = form.GetCommandByTitle("DISM RestoreHealth");
         var failExp = ErrorExplainer.ExplainExitCode(unchecked((int)0x800F081Fu));
         form.PreviewOutcomeForTest(restore, failExp, "1:05:00", unchecked((int)0x800F081Fu));
-        Assert.Equal("exit 0x800F081F (-2146498529)", form.OutcomeCodeForTest.Text);
+        Assert.Contains("Exit code 0x800F081F", form.OutcomeCodeForTest.Text, StringComparison.Ordinal);
+        Assert.Contains("Took 1:05:00", form.OutcomeCodeForTest.Text, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -134,10 +135,11 @@ public class MainFormPolishTests
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        using var form = FormScreenshotHelper.ShowFormAtMinimumOuter(860, 640, 96);
+        using var form = FormScreenshotHelper.ShowFormAtMinimumOuter(860, 660, 96);
         var cmd = form.GetCommandByTitle("DISM RestoreHealth");
-        Assert.True(cmd.DescriptionLabel.AutoEllipsis);
-        Assert.Equal(cmd.Description, form.DescriptionToolTipForTest(cmd));
+        Assert.False(cmd.DescriptionLabel.AutoEllipsis);
+        Assert.Equal(cmd.Description, cmd.DescriptionLabel.Text);
+        Assert.Contains("Windows Update", cmd.DescriptionLabel.Text, StringComparison.Ordinal);
     }
 
     [Fact]

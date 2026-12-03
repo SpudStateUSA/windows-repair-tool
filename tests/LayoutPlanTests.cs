@@ -58,6 +58,17 @@ public class LayoutPlanTests
     }
 
     [Fact]
+    public void Result_height_in_plan_equals_measured_content_height()
+    {
+        var inputs = SampleInputs() with { ResultContentHeight = 132 };
+        int minStack = LayoutPlan.MinimumClientStackHeight(inputs);
+        Assert.True(minStack <= 601, $"minimum stack {minStack} should fit 844x601 client for realistic done outcome");
+        var plan = LayoutPlan.Compute(new Size(844, 601), inputs);
+        Assert.Equal(132, plan.Result.Height);
+        Assert.Equal(0, plan.ResultExtraPadding);
+    }
+
+    [Fact]
     public void Extra_slack_at_980_goes_to_log_not_taller_result_shell()
     {
         var plan = LayoutPlan.Compute(new Size(980, 749), SampleInputs());
