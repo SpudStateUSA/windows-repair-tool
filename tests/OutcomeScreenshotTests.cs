@@ -94,6 +94,46 @@ public class OutcomeScreenshotTests
         Assert.Equal(CiCombos.Length * 2, hashes.Count);
     }
 
+    [Fact]
+    public void Save_repairable_and_resolved_outcome_screenshots()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        var dir = Environment.GetEnvironmentVariable("SCREENSHOT_DIR")
+                  ?? Path.Combine(AppContext.BaseDirectory, "screenshots");
+        Directory.CreateDirectory(dir);
+
+        using (FormScreenshotHelper.EnterPerMonitorDpiV2())
+        using (var form = FormScreenshotHelper.ShowFormAtDpi(980, 749, CiDpi))
+        {
+            var scan = form.GetCommandByTitle("DISM ScanHealth");
+            var repairable = ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0);
+            form.ApplyExplanationForTest(scan, repairable, 0, "0:09:12");
+            form.ShowPanelAfterRunForTest(scan);
+            form.RunLayoutPassForTest();
+            string repairablePath = FormScreenshotHelper.SaveClientScreenshot(form, dir,
+                "form-980x749-dpi96-repairable.png");
+            AssertScreenshotContent(form, repairablePath, "form-980x749-dpi96-repairable.png");
+        }
+
+        using (FormScreenshotHelper.EnterPerMonitorDpiV2())
+        using (var form = FormScreenshotHelper.ShowFormAtDpi(980, 749, CiDpi))
+        {
+            var scan = form.GetCommandByTitle("DISM ScanHealth");
+            var restore = form.GetCommandByTitle("DISM RestoreHealth");
+            form.ApplyExplanationForTest(scan,
+                ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0), 0, "0:09:12");
+            var done = ErrorExplainer.ExplainExitCode(0);
+            form.ApplyExplanationForTest(restore, done, 0, "0:14:44");
+            form.ShowPanelAfterRunForTest(restore);
+            form.RunLayoutPassForTest();
+            Assert.Contains("repaired", form.OutcomeReasonTextForTest, StringComparison.OrdinalIgnoreCase);
+            string resolvedPath = FormScreenshotHelper.SaveClientScreenshot(form, dir,
+                "form-980x749-dpi96-resolved.png");
+            AssertScreenshotContent(form, resolvedPath, "form-980x749-dpi96-resolved.png");
+        }
+    }
+
     static void AssertScreenshotContent(MainForm form, string path, string fileName)
     {
         using var bmp = FormScreenshotHelper.LoadBitmap(path);

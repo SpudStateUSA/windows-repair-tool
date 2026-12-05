@@ -72,13 +72,13 @@ internal static class FormScreenshotHelper
         int n = bmp.Width * bmp.Height;
         if (n == 0) return 0;
         for (int y = 0; y < bmp.Height; y++)
-        for (int x = 0; x < bmp.Width; x++)
-        {
-            var c = bmp.GetPixel(x, y);
-            int lum = (c.R * 299 + c.G * 587 + c.B * 114) / 1000;
-            sum += lum;
-            sumSq += lum * lum;
-        }
+            for (int x = 0; x < bmp.Width; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                int lum = (c.R * 299 + c.G * 587 + c.B * 114) / 1000;
+                sum += lum;
+                sumSq += lum * lum;
+            }
         double mean = sum / (double)n;
         return sumSq / (double)n - mean * mean;
     }
@@ -133,13 +133,13 @@ internal static class FormScreenshotHelper
 
         int minLum = 255, maxLum = 0;
         for (int y = region.Top; y < region.Bottom; y++)
-        for (int x = region.Left; x < region.Right; x++)
-        {
-            var c = bmp.GetPixel(x, y);
-            int lum = (c.R * 299 + c.G * 587 + c.B * 114) / 1000;
-            minLum = Math.Min(minLum, lum);
-            maxLum = Math.Max(maxLum, lum);
-        }
+            for (int x = region.Left; x < region.Right; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                int lum = (c.R * 299 + c.G * 587 + c.B * 114) / 1000;
+                minLum = Math.Min(minLum, lum);
+                maxLum = Math.Max(maxLum, lum);
+            }
 
         return maxLum - minLum >= minSpread;
     }
@@ -186,12 +186,12 @@ internal static class FormScreenshotHelper
         if (region.Width < 2 || region.Height < 2) return 1;
         int white = 0, n = 0;
         for (int y = region.Top; y < region.Bottom; y++)
-        for (int x = region.Left; x < region.Right; x++)
-        {
-            n++;
-            var c = bmp.GetPixel(x, y);
-            if (c.R >= 250 && c.G >= 250 && c.B >= 250) white++;
-        }
+            for (int x = region.Left; x < region.Right; x++)
+            {
+                n++;
+                var c = bmp.GetPixel(x, y);
+                if (c.R >= 250 && c.G >= 250 && c.B >= 250) white++;
+            }
         return n == 0 ? 1 : white / (double)n;
     }
 
@@ -284,11 +284,11 @@ internal static class FormScreenshotHelper
         int x1 = Math.Max(shell.Left, shell.Right - 4);
         int hits = 0;
         for (int x = x0; x < x1; x++)
-        for (int y = shell.Top + 4; y < shell.Bottom - 4; y++)
-        {
-            int lum = Luminance(bmp.GetPixel(x, y));
-            if (lum >= 100 && lum <= 180) hits++;
-        }
+            for (int y = shell.Top + 4; y < shell.Bottom - 4; y++)
+            {
+                int lum = Luminance(bmp.GetPixel(x, y));
+                if (lum >= 100 && lum <= 180) hits++;
+            }
         return hits;
     }
 
@@ -506,23 +506,23 @@ internal static class FormScreenshotHelper
         int greenBottom = -1;
         int grayBelow = 0;
         for (int y = col.Top; y < col.Bottom; y++)
-        for (int x = col.Left + 1; x < col.Right - 1; x++)
-        {
-            var c = bmp.GetPixel(x, y);
-            if (Near(c, 0x10, 0x7C, 0x10, 30))
-                greenBottom = Math.Max(greenBottom, y);
-        }
+            for (int x = col.Left + 1; x < col.Right - 1; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                if (Near(c, 0x10, 0x7C, 0x10, 30))
+                    greenBottom = Math.Max(greenBottom, y);
+            }
 
         Assert.True(greenBottom >= 0, $"{fileName}: RestoreHealth status column has no Done green (#107C10)");
         for (int y = greenBottom + 2; y < col.Bottom; y++)
-        for (int x = col.Left + 1; x < col.Right - 1; x++)
-        {
-            var c = bmp.GetPixel(x, y);
-            int lum = Luminance(c);
-            int chroma = Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B));
-            if (lum is >= 70 and <= 150 && chroma < 24)
-                grayBelow++;
-        }
+            for (int x = col.Left + 1; x < col.Right - 1; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                int lum = Luminance(c);
+                int chroma = Math.Max(c.R, Math.Max(c.G, c.B)) - Math.Min(c.R, Math.Min(c.G, c.B));
+                if (lum is >= 70 and <= 150 && chroma < 24)
+                    grayBelow++;
+            }
 
         Assert.True(grayBelow >= 8, $"{fileName}: RestoreHealth Done row is missing the gray elapsed line under the green status");
     }
@@ -540,12 +540,12 @@ internal static class FormScreenshotHelper
     {
         int left = int.MaxValue, right = -1;
         for (int y = col.Top; y < col.Bottom; y++)
-        for (int x = col.Left; x < col.Right; x++)
-        {
-            if (!IsStatusTextInk(bmp.GetPixel(x, y))) continue;
-            left = Math.Min(left, x);
-            right = Math.Max(right, x);
-        }
+            for (int x = col.Left; x < col.Right; x++)
+            {
+                if (!IsStatusTextInk(bmp.GetPixel(x, y))) continue;
+                left = Math.Min(left, x);
+                right = Math.Max(right, x);
+            }
 
         return (right >= 0, left, right);
     }

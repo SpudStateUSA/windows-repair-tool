@@ -35,7 +35,8 @@ public static class UiPresentation
             return StatusNotRunForeColor;
         if (summary.StartsWith("Running", StringComparison.OrdinalIgnoreCase))
             return StatusRunningForeColor;
-        if (string.Equals(summary, "Done", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(summary, "Done", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(summary, "Fixed", StringComparison.OrdinalIgnoreCase))
             return StatusDoneForeColor;
         return outcomeColor;
     }
@@ -53,6 +54,8 @@ public static class UiPresentation
             return ("Cancelled", Color.DarkOrange);
         if (IsRestartNeeded(explanation, exitCode))
             return ("Restart needed", RestartForeColor);
+        if (explanation.IsComponentStoreRepairableWarning)
+            return ("Repairable", RestartForeColor);
         if (explanation.IsKnown && explanation.TreatAsSuccess)
             return ("Done", SuccessForeColor);
         return ("Failed", FailureForeColor);
@@ -65,6 +68,8 @@ public static class UiPresentation
             return "Cancelled";
         if (IsRestartNeeded(explanation, exitCode))
             return "Restart needed";
+        if (explanation.IsComponentStoreRepairableWarning)
+            return "Repairable";
         if (explanation.IsKnown && explanation.TreatAsSuccess)
             return "Done";
         return "Couldn't repair";
@@ -76,6 +81,8 @@ public static class UiPresentation
         if (cancelled)
             return 3;
         if (IsRestartNeeded(explanation, exitCode))
+            return 2;
+        if (explanation.IsComponentStoreRepairableWarning)
             return 2;
         if (!explanation.IsKnown || !explanation.TreatAsSuccess)
             return 3;

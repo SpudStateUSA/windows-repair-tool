@@ -20,7 +20,7 @@ jobs:
       - name: Restore
         run: dotnet restore WindowsRepairTool.sln
       - name: Unit tests
-        run: dotnet test tests/WindowsRepairTool.Tests.csproj -c Release --no-restore --verbosity normal
+        run: dotnet test tests/WindowsRepairTool.Tests.csproj -c Release --verbosity normal
 
   build-windows:
     needs: tests-linux
@@ -30,15 +30,11 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
-      - name: Restore
-        run: dotnet restore WindowsRepairTool.sln
-      - name: Layout and TextRenderer tests
-        run: dotnet test tests/WindowsRepairTool.Layout.Tests.csproj -c Release --verbosity normal
+      - name: Gate
+        run: ./tools/gate.ps1
         env:
           SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
           SHOWCASE_DIR: ${{ github.workspace }}/showcase
-      - name: Publish Windows exe
-        run: dotnet publish src/WindowsRepairTool.csproj -c Release -p:DebugType=none -o publish
       - name: Exe SHA256
         run: Get-FileHash publish/WindowsRepairTool.exe -Algorithm SHA256 | Out-File -FilePath publish/sha256.txt -Encoding utf8; Get-Content publish/sha256.txt
       - name: Attach exe to draft release

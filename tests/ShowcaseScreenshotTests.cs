@@ -25,6 +25,8 @@ public class ShowcaseScreenshotTests
         Save(form, dir, "showcase-2-running.png", Running, expectDoneGreen: false);
         Save(form, dir, "showcase-3-done.png", Done, expectDoneGreen: true);
         Save(form, dir, "showcase-4-failed.png", Failed, expectDoneGreen: false);
+        Save(form, dir, "showcase-5-repairable.png", Repairable, expectDoneGreen: false);
+        Save(form, dir, "showcase-6-resolved.png", Resolved, expectDoneGreen: true);
     }
 
     static void Save(MainForm form, string dir, string name, Action<MainForm> setup, bool expectDoneGreen)
@@ -83,5 +85,28 @@ public class ShowcaseScreenshotTests
         form.PreviewOutcomeForTest(restore, failExp, "1:05:00", unchecked((int)0x800F081Fu));
         form.SetSampleOutputForTest(restore,
             "Deployment Image Servicing and Management tool\r\nVersion: 10.0.26100.1\r\n\r\nError: 0x800f081f\r\n\r\nThe source files could not be found.\r\n");
+    }
+
+    static void Repairable(MainForm form)
+    {
+        var scan = form.GetCommandByTitle("DISM ScanHealth");
+        var exp = ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0);
+        form.ApplyExplanationForTest(scan, exp, 0, "0:09:12");
+        form.ShowPanelAfterRunForTest(scan);
+        form.SetSampleOutputForTest(scan,
+            "Deployment Image Servicing and Management tool\r\nVersion: 10.0.26100.1\r\n\r\nThe component store is repairable.\r\n");
+    }
+
+    static void Resolved(MainForm form)
+    {
+        var scan = form.GetCommandByTitle("DISM ScanHealth");
+        var restore = form.GetCommandByTitle("DISM RestoreHealth");
+        form.ApplyExplanationForTest(scan,
+            ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0), 0, "0:09:12");
+        var doneExp = ErrorExplainer.ExplainExitCode(0);
+        form.ApplyExplanationForTest(restore, doneExp, 0, "0:14:44");
+        form.ShowPanelAfterRunForTest(restore);
+        form.SetSampleOutputForTest(restore,
+            "Deployment Image Servicing and Management tool\r\nVersion: 10.0.26100.1\r\n\r\nThe restore operation completed successfully.\r\n");
     }
 }

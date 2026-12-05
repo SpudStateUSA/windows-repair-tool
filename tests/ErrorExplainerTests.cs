@@ -145,14 +145,15 @@ public class ErrorExplainerTests
         Assert.False(exp.IsKnown);
     }
 
-  [Fact]
+    [Fact]
     public void Dism_repairable_with_exit_zero_is_not_generic_success()
     {
         const string output = "The component store is repairable.";
         var exp = ErrorExplainer.Explain(RepairToolKind.Dism, 0, output, "/Online /Cleanup-Image /ScanHealth");
         Assert.True(exp.IsKnown);
         Assert.False(exp.TreatAsSuccess);
-        Assert.Equal("Component store corruption was found.", exp.Reason);
+        Assert.Equal("Found repairable problems — run RestoreHealth", exp.Reason);
+        Assert.True(exp.IsComponentStoreRepairableWarning);
         Assert.Equal("Run DISM RestoreHealth in this tool.", exp.NextStep);
     }
 

@@ -154,7 +154,7 @@ public class MainFormOutcomePanelTests
     }
 
     [Fact]
-    public void Panel_defaults_to_worst_state_restart_then_success()
+    public void Panel_shows_latest_finished_command_not_earlier_worse_state()
     {
         if (!OperatingSystem.IsWindows()) return;
 
@@ -168,45 +168,146 @@ public class MainFormOutcomePanelTests
             "Windows Resource Protection did not find any integrity violations."), "0:02:00");
         form.ShowPanelAfterRunForTest(success);
 
-        Assert.Same(restart, form.DefaultPanelCommandForTest);
-        Assert.Same(restart, form.PanelCommandForTest);
+        Assert.Same(success, form.PanelCommandForTest);
+        Assert.Equal("Done", form.OutcomeStateForTest.Text);
     }
 
     [Fact]
-    public void Panel_defaults_to_failure_over_restart()
+    public void Panel_shows_latest_real_failure_after_repairable_scan()
     {
         if (!OperatingSystem.IsWindows()) return;
 
         using var form = new MainForm();
         form.CreateControl();
-        var restart = form.GetCommandByTitle("Component Cleanup");
+        var scan = form.GetCommandByTitle("DISM ScanHealth");
         var failure = form.GetCommandByTitle("DISM RestoreHealth");
-        form.PreviewOutcomeForTest(restart, ErrorExplainer.ExplainExitCode(unchecked((int)0x800F0806u)), "0:01:00",
-            unchecked((int)0x800F0806u));
+        form.PreviewOutcomeForTest(scan,
+            ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0), "0:01:00");
         form.PreviewOutcomeForTest(failure, ErrorExplainer.ExplainExitCode(unchecked((int)0x800F081Fu)), "0:02:00",
             unchecked((int)0x800F081Fu));
-        form.ShowPanelAfterRunForTest(restart);
+        form.ShowPanelAfterRunForTest(failure);
 
-        Assert.Same(failure, form.DefaultPanelCommandForTest);
         Assert.Same(failure, form.PanelCommandForTest);
+        Assert.Equal("Couldn't repair", form.OutcomeStateForTest.Text);
     }
 
     [Fact]
-    public void After_failures_panel_defaults_to_first_failure_not_last()
+    public void Dism_sequence_ends_with_resolved_restore_panel_not_stuck_on_scan()
     {
         if (!OperatingSystem.IsWindows()) return;
 
         using var form = new MainForm();
         form.CreateControl();
 
-        var first = form.GetCommandByTitle("DISM ScanHealth");
-        var second = form.GetCommandByTitle("SFC Scan");
-        form.PreviewOutcomeForTest(first, ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0), "0:01:00");
-        form.PreviewOutcomeForTest(second, ErrorExplainer.ExplainSfcOutput("Windows Resource Protection did not find any integrity violations."), "0:02:00");
-        form.ShowPanelAfterRunForTest(second);
+        var check = form.GetCommandByTitle("DISM CheckHealth");
+        var scan = form.GetCommandByTitle("DISM ScanHealth");
+        var restore = form.GetCommandByTitle("DISM RestoreHealth");
+        var sfc = form.GetCommandByTitle("SFC Scan");
 
-        Assert.Same(first, form.PanelCommandForTest);
-        Assert.Contains("corruption was found", first.StoredOutcome.Reason, StringComparison.OrdinalIgnoreCase);
+        form.ApplyExplanationForTest(check,
+            ErrorExplainer.ExplainDismHealthOutput("No component store corruption detected.", 0), 0, "0:00:30");
+        form.ApplyExplanationForTest(scan,
+            ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0), 0, "0:05:10");
+        form.ApplyExplanationForTest(restore, ErrorExplainer.ExplainExitCode(0), 0, "0:12:00");
+        form.ApplyExplanationForTest(sfc,
+            ErrorExplainer.ExplainSfcOutput("Windows Resource Protection did not find any integrity violations."),
+            0, "0:18:00");
+        form.ShowPanelAfterRunForTest(sfc);
+
+        Assert.Same(sfc, form.PanelCommandForTest);
+        Assert.Equal("Done", form.OutcomeStateForTest.Text);
+        Assert.Equal(ComponentStoreState.Repaired, form.ComponentStoreStateForTest);
+        Assert.Equal(ComponentStoreStateRules.ResolvedScanRowStatus, scan.Status.Text);
+        Assert.Equal("0:05:10", scan.StatusElapsed.Text);
+        Assert.Equal("Done", restore.StoredOutcome.Summary);
+    }
+
+    [Fact]
+    public void Resolved_restore_panel_shows_supplement_and_fits_without_clipping()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var form = FormScreenshotHelper.ShowFormAtDpi(844, 601, 96);
+        var scan = form.GetCommandByTitle("DISM ScanHealth");
+        var restore = form.GetCommandByTitle("DISM RestoreHealth");
+        form.ApplyExplanationForTest(scan,
+            ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0), 0, "0:09:12");
+        form.ApplyExplanationForTest(restore, ErrorExplainer.ExplainExitCode(0), 0, "0:14:44");
+        form.ShowPanelAfterRunForTest(restore);
+
+        string reason = form.OutcomeReasonTextForTest;
+        Assert.Contains(ComponentStoreStateRules.RestorePanelSupplement, reason, StringComparison.Ordinal);
+        Assert.Contains("successfully", reason, StringComparison.OrdinalIgnoreCase);
+
+        int measured = form.OutcomeShellContentHeightPxForTest();
+        Assert.Equal(measured, form.OutcomeShellForTest.Height);
+
+        var shell = form.RectangleToClient(form.OutcomeShellForTest.RectangleToScreen(form.OutcomeShellForTest.ClientRectangle));
+        var reasonRect = form.RectangleToClient(form.OutcomeReasonForTest.RectangleToScreen(form.OutcomeReasonForTest.ClientRectangle));
+        Assert.True(shell.Contains(reasonRect));
+        Assert.False(form.OutcomeReasonForTest.AutoEllipsis);
+        Assert.True(reasonRect.Height >= form.Font.Height * 2 - 2,
+            $"Resolved supplement should wrap to at least two lines (height {reasonRect.Height}px)");
+    }
+
+    [Fact]
+    public void Restore_after_repairable_scan_keeps_scan_row_elapsed_not_restore_time()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var form = new MainForm();
+        form.CreateControl();
+        var scan = form.GetCommandByTitle("DISM ScanHealth");
+        var restore = form.GetCommandByTitle("DISM RestoreHealth");
+        form.ApplyExplanationForTest(scan,
+            ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0), 0, "0:09:12");
+        form.ApplyExplanationForTest(restore, ErrorExplainer.ExplainExitCode(0), 0, "0:14:44");
+
+        Assert.Equal("0:09:12", scan.StatusElapsed.Text);
+        Assert.Equal("0:14:44", restore.StatusElapsed.Text);
+        Assert.Equal(ComponentStoreStateRules.ResolvedScanRowStatus, scan.Status.Text);
+        Assert.Equal(ComponentStoreStateRules.ResolvedScanRowDetail,
+            form.StatusToolTipForTest(scan), StringComparer.Ordinal);
+        form.SelectRowForTest(scan);
+        Assert.Equal(ComponentStoreStateRules.ResolvedScanRowDetail, form.OutcomeReasonTextForTest);
+    }
+
+    [Fact]
+    public void Repairable_scan_shows_amber_warning_not_failed()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var form = new MainForm();
+        form.CreateControl();
+        var scan = form.GetCommandByTitle("DISM ScanHealth");
+        var exp = ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0);
+        form.ApplyExplanationForTest(scan, exp, 0, "0:04:00");
+        form.ShowPanelAfterRunForTest(scan);
+
+        Assert.Equal("Repairable", scan.Status.Text);
+        Assert.Equal("Repairable", form.OutcomeStateForTest.Text);
+        Assert.Equal(UiPresentation.RestartForeColor.ToArgb(), form.OutcomeStateForTest.ForeColor.ToArgb());
+        Assert.Contains("Found repairable problems", form.OutcomeReasonTextForTest, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Show_panel_after_run_clears_manual_row_pick()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        using var form = new MainForm();
+        form.CreateControl();
+        var scan = form.GetCommandByTitle("DISM ScanHealth");
+        var sfc = form.GetCommandByTitle("SFC Scan");
+        form.PreviewOutcomeForTest(scan,
+            ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0), "0:01:00");
+        form.PreviewOutcomeForTest(sfc,
+            ErrorExplainer.ExplainSfcOutput("Windows Resource Protection did not find any integrity violations."), "0:02:00");
+        form.SelectRowForTest(scan);
+        Assert.Same(scan, form.PanelCommandForTest);
+
+        form.ShowPanelAfterRunForTest(sfc);
+        Assert.Same(sfc, form.PanelCommandForTest);
     }
 
     [Fact]

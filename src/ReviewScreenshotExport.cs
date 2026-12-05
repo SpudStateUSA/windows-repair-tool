@@ -22,7 +22,7 @@ public static class ReviewScreenshotExport
 
     static readonly IntPtr PerMonitorDpiV2 = (IntPtr)(-4);
 
-    public static int Run(string outputDirectory, IEnumerable<int>? dpis = null)
+    public static int Run(string outputDirectory, IEnumerable<int> dpis = null)
     {
         outputDirectory = Path.GetFullPath(outputDirectory);
         Directory.CreateDirectory(outputDirectory);

@@ -18,6 +18,7 @@ public sealed class RepairResultExplanation
     public string NextStep { get; init; } = "";
     public string RawCode { get; init; } = "";
     public bool IsKnown { get; init; }
+    public bool IsComponentStoreRepairableWarning { get; init; }
 }
 
 public static class ErrorExplainer
@@ -132,10 +133,11 @@ public static class ErrorExplainer
             return new RepairResultExplanation
             {
                 TreatAsSuccess = false,
-                Reason = "Component store corruption was found.",
+                Reason = "Found repairable problems — run RestoreHealth",
                 NextStep = "Run DISM RestoreHealth in this tool.",
                 RawCode = exitCode == 0 ? "DISM: component store is repairable (exit 0)" : FormatRawCode(exitCode),
-                IsKnown = true
+                IsKnown = true,
+                IsComponentStoreRepairableWarning = true
             };
         }
 

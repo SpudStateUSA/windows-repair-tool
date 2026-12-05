@@ -61,9 +61,8 @@ public sealed class MainForm : Form
     int _testTargetDpi;
     int _testLogicalClientW;
     int _testLogicalClientH;
-    RepairCommand _defaultPanelCommand;
-    int _defaultPanelSeverity;
     RepairCommand _manualPanelCommand;
+    readonly ComponentStoreTracker _componentStore = new();
     RepairCommand _panelCommand;
     RepairCommand _displayedOutputCommand;
     string _panelReason = "";
@@ -83,6 +82,10 @@ public sealed class MainForm : Form
     public TableLayoutPanel GridForTest => _grid;
     public Panel RowsScrollForTest => _rowsScroll;
     public FlowLayoutPanel BottomBarForTest => _bottomBar;
+    public ComponentStoreState ComponentStoreStateForTest => _componentStore.State;
+    public Func<string, bool> TrySaveSessionLogForTest { get; set; }
+    public Action<string> CopySessionLogForTest { get; set; }
+    public string LastCopiedSessionLogForTest { get; private set; } = "";
     public Button CancelButtonForTest => _cancel;
     public RepairCommand DisplayedOutputCommandForTest => _displayedOutputCommand;
 
@@ -120,8 +123,13 @@ public sealed class MainForm : Form
         _rowsScroll.Paint += OnRowsScrollBandPaint;
         _grid = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 4, Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Color.Transparent
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 4,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+            BackColor = Color.Transparent
         };
         _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(180)));
         _grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(84)));
@@ -135,9 +143,15 @@ public sealed class MainForm : Form
         _outputHost = new Panel { Margin = Padding.Empty };
         _outputBox = new TextBox
         {
-            Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true,
-            Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle,
-            Font = new Font("Consolas", 9f), BackColor = SystemColors.Window, ForeColor = SystemColors.WindowText,
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+            WordWrap = true,
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = new Font("Consolas", 9f),
+            BackColor = SystemColors.Window,
+            ForeColor = SystemColors.WindowText,
             Margin = Padding.Empty,
             MinimumSize = new Size(0, LogicalToDeviceUnits(60))
         };
@@ -145,9 +159,13 @@ public sealed class MainForm : Form
         {
             Text = "Output appears here when a check runs.",
             ForeColor = UiPresentation.DescriptionForeColor,
-            Dock = DockStyle.Fill, AutoSize = false, TextAlign = ContentAlignment.TopLeft,
-            Padding = new Padding(0, 6, 6, 6), BackColor = SystemColors.Window,
-            BorderStyle = BorderStyle.FixedSingle, Margin = Padding.Empty
+            Dock = DockStyle.Fill,
+            AutoSize = false,
+            TextAlign = ContentAlignment.TopLeft,
+            Padding = new Padding(0, 6, 6, 6),
+            BackColor = SystemColors.Window,
+            BorderStyle = BorderStyle.FixedSingle,
+            Margin = Padding.Empty
         };
         _outputHost.Controls.Add(_outputBox);
         _outputHost.Controls.Add(_outputPlaceholder);
@@ -158,7 +176,8 @@ public sealed class MainForm : Form
         {
             AutoSize = false,
             AutoScroll = false,
-            BackColor = SystemColors.Window, Padding = new Padding(0, 8, 0, 8),
+            BackColor = SystemColors.Window,
+            Padding = new Padding(0, 8, 0, 8),
             Margin = Padding.Empty
         };
         _outcomeShell.Paint += (_, e) =>
@@ -169,55 +188,87 @@ public sealed class MainForm : Form
 
         _outcomeState = new Label
         {
-            Text = "Result", Visible = false, Font = new Font("Segoe UI", 10f, FontStyle.Bold),
-            ForeColor = SystemColors.ControlText, UseMnemonic = false, UseCompatibleTextRendering = false
+            Text = "Result",
+            Visible = false,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            ForeColor = SystemColors.ControlText,
+            UseMnemonic = false,
+            UseCompatibleTextRendering = false
         };
         _outcomeTitleRest = new Label
         {
-            Text = "", Visible = false, Font = new Font("Segoe UI", 10f, FontStyle.Bold),
-            ForeColor = SystemColors.ControlText, UseMnemonic = false, UseCompatibleTextRendering = false
+            Text = "",
+            Visible = false,
+            Font = new Font("Segoe UI", 10f, FontStyle.Bold),
+            ForeColor = SystemColors.ControlText,
+            UseMnemonic = false,
+            UseCompatibleTextRendering = false
         };
         _outcomeHeader = new OutcomeHeaderPanel
         {
-            AutoSize = false, Margin = new Padding(0, 0, 0, 2), Padding = Padding.Empty,
-            BackColor = SystemColors.Window, Height = LogicalToDeviceUnits(18)
+            AutoSize = false,
+            Margin = new Padding(0, 0, 0, 2),
+            Padding = Padding.Empty,
+            BackColor = SystemColors.Window,
+            Height = LogicalToDeviceUnits(18)
         };
         _outcomeHeader.Paint += OnOutcomeHeaderPaint;
 
         _outcomePanel = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1, Padding = Padding.Empty, Margin = Padding.Empty, BackColor = SystemColors.Window
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            Padding = Padding.Empty,
+            Margin = Padding.Empty,
+            BackColor = SystemColors.Window
         };
         for (int i = 0; i < 5; i++) _outcomePanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _outcomeReason = new Label
         {
             Text = "Run a check, then click a row to review its command output and result.",
-            AutoEllipsis = false, UseMnemonic = false, UseCompatibleTextRendering = false,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 0, 2),
+            AutoEllipsis = false,
+            UseMnemonic = false,
+            UseCompatibleTextRendering = false,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            Margin = new Padding(0, 0, 0, 2),
             Padding = Padding.Empty
         };
         _outcomeNext = new Label
         {
-            Text = "", AutoEllipsis = false, UseMnemonic = false, ForeColor = UiPresentation.DescriptionForeColor,
+            Text = "",
+            AutoEllipsis = false,
+            UseMnemonic = false,
+            ForeColor = UiPresentation.DescriptionForeColor,
             UseCompatibleTextRendering = false,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 0, 0, 2),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            Margin = new Padding(0, 0, 0, 2),
             Padding = Padding.Empty
         };
         _outcomeCode = new Label
         {
-            Text = "", AutoEllipsis = false, UseMnemonic = false,
-            Font = new Font("Segoe UI", 9f), ForeColor = UiPresentation.DescriptionForeColor,
+            Text = "",
+            AutoEllipsis = false,
+            UseMnemonic = false,
+            Font = new Font("Segoe UI", 9f),
+            ForeColor = UiPresentation.DescriptionForeColor,
             UseCompatibleTextRendering = false,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            Margin = new Padding(0, 0, 0, 2), Padding = Padding.Empty
+            Margin = new Padding(0, 0, 0, 2),
+            Padding = Padding.Empty
         };
         _outcomeElapsed = new Label
         {
-            Text = "", AutoSize = true, AutoEllipsis = false,
-            Font = new Font("Segoe UI", 9f, FontStyle.Regular), ForeColor = UiPresentation.DescriptionForeColor,
-            Margin = Padding.Empty, UseCompatibleTextRendering = false, UseMnemonic = false,
+            Text = "",
+            AutoSize = true,
+            AutoEllipsis = false,
+            Font = new Font("Segoe UI", 9f, FontStyle.Regular),
+            ForeColor = UiPresentation.DescriptionForeColor,
+            Margin = Padding.Empty,
+            UseCompatibleTextRendering = false,
+            UseMnemonic = false,
             Padding = Padding.Empty
         };
         _outcomePanel.Controls.Add(_outcomeHeader, 0, 0);
@@ -232,38 +283,62 @@ public sealed class MainForm : Form
 
         _bottomBar = new FlowLayoutPanel
         {
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight, WrapContents = true,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
             Margin = Padding.Empty
         };
         int bottomBtnW = LogicalToDeviceUnits(88);
         _cancel = new Button
         {
-            Text = "Cancel", Enabled = false, Visible = false, AutoSize = false,
-            Width = bottomBtnW, Height = LogicalToDeviceUnits(32), MinimumSize = new Size(bottomBtnW, LogicalToDeviceUnits(32)),
+            Text = "Cancel",
+            Enabled = false,
+            Visible = false,
+            AutoSize = false,
+            Width = bottomBtnW,
+            Height = LogicalToDeviceUnits(32),
+            MinimumSize = new Size(bottomBtnW, LogicalToDeviceUnits(32)),
             Margin = new Padding(0, 0, 8, 0)
         };
         _cancel.Click += (_, _) => CancelRunning();
-        Button MkBarBtn(string text, EventHandler click) => new()
+        Button MkBarBtn(string text, EventHandler click)
         {
-            Text = text, AutoSize = false, Width = bottomBtnW, Height = LogicalToDeviceUnits(32),
-            MinimumSize = new Size(bottomBtnW, LogicalToDeviceUnits(32)), Margin = new Padding(0, 0, 8, 0)
-        };
-        var copy = MkBarBtn("Copy log", (_, _) => { if (_sessionLog.Length > 0) Clipboard.SetText(_sessionLog.ToString()); });
+            var btn = new Button
+            {
+                Text = text,
+                AutoSize = false,
+                Width = bottomBtnW,
+                Height = LogicalToDeviceUnits(32),
+                MinimumSize = new Size(bottomBtnW, LogicalToDeviceUnits(32)),
+                Margin = new Padding(0, 0, 8, 0)
+            };
+            btn.Click += click;
+            return btn;
+        }
+        var copy = MkBarBtn("Copy log", (_, _) => CopySessionLog());
         var save = MkBarBtn("Save log…", (_, _) => SaveLog());
-        var clear = MkBarBtn("Clear log", (_, _) => { _sessionLog.Clear(); _outputBox.Clear(); UpdateOutputPlaceholder(); });
+        var clear = MkBarBtn("Clear log", (_, _) => ClearSessionLog());
         var cbs = new LinkLabel
         {
-            Text = "Open SFC log", AutoSize = true, Margin = new Padding(8, 8, 0, 0),
-            LinkColor = SystemColors.HotTrack, ActiveLinkColor = SystemColors.HotTrack,
-            VisitedLinkColor = SystemColors.HotTrack, LinkBehavior = LinkBehavior.HoverUnderline
+            Text = "Open SFC log",
+            AutoSize = true,
+            Margin = new Padding(8, 8, 0, 0),
+            LinkColor = SystemColors.HotTrack,
+            ActiveLinkColor = SystemColors.HotTrack,
+            VisitedLinkColor = SystemColors.HotTrack,
+            LinkBehavior = LinkBehavior.HoverUnderline
         };
         cbs.LinkClicked += (_, _) => OpenFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Logs\CBS\CBS.log"));
         var dismLog = new LinkLabel
         {
-            Text = "Open DISM log", AutoSize = true, Margin = new Padding(16, 8, 0, 0),
-            LinkColor = SystemColors.HotTrack, ActiveLinkColor = SystemColors.HotTrack,
-            VisitedLinkColor = SystemColors.HotTrack, LinkBehavior = LinkBehavior.HoverUnderline
+            Text = "Open DISM log",
+            AutoSize = true,
+            Margin = new Padding(16, 8, 0, 0),
+            LinkColor = SystemColors.HotTrack,
+            ActiveLinkColor = SystemColors.HotTrack,
+            VisitedLinkColor = SystemColors.HotTrack,
+            LinkBehavior = LinkBehavior.HoverUnderline
         };
         dismLog.LinkClicked += (_, _) => OpenFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Logs\DISM\dism.log"));
         _bottomBar.Controls.AddRange(new Control[] { _cancel, copy, save, clear, cbs, dismLog });
@@ -290,18 +365,48 @@ public sealed class MainForm : Form
 
     void AddCommandsInOrder()
     {
-        _commands.Add(new RepairCommand { Title = "DISM CheckHealth", Exe = "dism.exe", Args = "/Online /Cleanup-Image /CheckHealth",
-            Description = "Quick check: has the Windows image already been flagged as corrupted?" });
-        _commands.Add(new RepairCommand { Title = "DISM ScanHealth", Exe = "dism.exe", Args = "/Online /Cleanup-Image /ScanHealth",
-            Description = "Deeper scan of the component store for corruption (no repairs)." });
-        _commands.Add(new RepairCommand { Title = "DISM RestoreHealth", Exe = "dism.exe", Args = "/Online /Cleanup-Image /RestoreHealth",
-            Description = "Repairs the component store (may download files from Windows Update)." });
-        _commands.Add(new RepairCommand { Title = "SFC Scan", Exe = "sfc.exe", Args = "/scannow",
-            Description = "sfc /scannow — scans protected system files and repairs bad ones." });
-        _commands.Add(new RepairCommand { Title = "CHKDSK C: Scan", Exe = "chkdsk.exe", Args = "C: /scan",
-            Description = "chkdsk C: /scan — online, read-only file system check. No reboot." });
-        _commands.Add(new RepairCommand { Title = "Component Cleanup", Exe = "dism.exe", Args = "/Online /Cleanup-Image /StartComponentCleanup",
-            Description = "Removes superseded update files from WinSxS to free space." });
+        _commands.Add(new RepairCommand
+        {
+            Title = "DISM CheckHealth",
+            Exe = "dism.exe",
+            Args = "/Online /Cleanup-Image /CheckHealth",
+            Description = "Quick check: has the Windows image already been flagged as corrupted?"
+        });
+        _commands.Add(new RepairCommand
+        {
+            Title = "DISM ScanHealth",
+            Exe = "dism.exe",
+            Args = "/Online /Cleanup-Image /ScanHealth",
+            Description = "Deeper scan of the component store for corruption (no repairs)."
+        });
+        _commands.Add(new RepairCommand
+        {
+            Title = "DISM RestoreHealth",
+            Exe = "dism.exe",
+            Args = "/Online /Cleanup-Image /RestoreHealth",
+            Description = "Repairs the component store (may download files from Windows Update)."
+        });
+        _commands.Add(new RepairCommand
+        {
+            Title = "SFC Scan",
+            Exe = "sfc.exe",
+            Args = "/scannow",
+            Description = "sfc /scannow — scans protected system files and repairs bad ones."
+        });
+        _commands.Add(new RepairCommand
+        {
+            Title = "CHKDSK C: Scan",
+            Exe = "chkdsk.exe",
+            Args = "C: /scan",
+            Description = "chkdsk C: /scan — online, read-only file system check. No reboot."
+        });
+        _commands.Add(new RepairCommand
+        {
+            Title = "Component Cleanup",
+            Exe = "dism.exe",
+            Args = "/Online /Cleanup-Image /StartComponentCleanup",
+            Description = "Removes superseded update files from WinSxS to free space."
+        });
     }
 
     void BuildCommandRows()
@@ -324,9 +429,12 @@ public sealed class MainForm : Form
                 Height = buttonH,
                 MinimumSize = new Size(LogicalToDeviceUnits(172), buttonH),
                 MaximumSize = new Size(LogicalToDeviceUnits(172), buttonH),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left, Margin = new Padding(0, 0, 0, 0),
-                TextAlign = ContentAlignment.MiddleCenter, FlatStyle = FlatStyle.Flat,
-                UseVisualStyleBackColor = false, BackColor = UiPresentation.RowBandBase
+                Anchor = AnchorStyles.Top | AnchorStyles.Left,
+                Margin = new Padding(0, 0, 0, 0),
+                TextAlign = ContentAlignment.MiddleCenter,
+                FlatStyle = FlatStyle.Flat,
+                UseVisualStyleBackColor = false,
+                BackColor = UiPresentation.RowBandBase
             };
             c.RunButton.FlatAppearance.BorderSize = 1;
             c.RunButton.FlatAppearance.BorderColor = UiPresentation.CommandButtonBorderColor;
@@ -341,20 +449,26 @@ public sealed class MainForm : Form
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(0, 99, 177),
                 Margin = Padding.Empty,
-                UseCompatibleTextRendering = true, UseMnemonic = false,
+                UseCompatibleTextRendering = true,
+                UseMnemonic = false,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left
             };
 
             c.TagColumn = new Panel
             {
-                Dock = DockStyle.Fill, Margin = Padding.Empty, Padding = Padding.Empty,
+                Dock = DockStyle.Fill,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
                 BackColor = Color.Transparent
             };
             c.TagColumn.Controls.Add(c.StartHereTag);
 
             var middle = new TableLayoutPanel
             {
-                Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, AutoSize = false,
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                AutoSize = false,
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 Margin = new Padding(0, vPad, 8, vPad)
             };
@@ -362,25 +476,38 @@ public sealed class MainForm : Form
             middle.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var descLine = new FlowLayoutPanel
             {
-                AutoSize = false, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                FlowDirection = FlowDirection.LeftToRight, WrapContents = false,
-                Margin = new Padding(0, 0, 0, 4), Padding = Padding.Empty, BackColor = Color.Transparent,
+                AutoSize = false,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                Margin = new Padding(0, 0, 0, 4),
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent,
                 Dock = DockStyle.Top
             };
             c.DescLine = descLine;
             var desc = new Label
             {
-                Text = c.Description, AutoSize = true, AutoEllipsis = false, UseMnemonic = false,
-                ForeColor = UiPresentation.DescriptionForeColor, Anchor = AnchorStyles.Top | AnchorStyles.Left,
-                Margin = Padding.Empty, UseCompatibleTextRendering = true
+                Text = c.Description,
+                AutoSize = true,
+                AutoEllipsis = false,
+                UseMnemonic = false,
+                ForeColor = UiPresentation.DescriptionForeColor,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left,
+                Margin = Padding.Empty,
+                UseCompatibleTextRendering = true
             };
             c.DescriptionLabel = desc;
             descLine.Controls.Add(desc);
             c.Bar = new ProgressBar
             {
-                Height = LogicalToDeviceUnits(20), Minimum = 0, Maximum = 1000,
-                Style = ProgressBarStyle.Continuous, Margin = Padding.Empty,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, Dock = DockStyle.Top,
+                Height = LogicalToDeviceUnits(20),
+                Minimum = 0,
+                Maximum = 1000,
+                Style = ProgressBarStyle.Continuous,
+                Margin = Padding.Empty,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+                Dock = DockStyle.Top,
                 Visible = false
             };
             middle.Controls.Add(descLine, 0, 0);
@@ -388,28 +515,44 @@ public sealed class MainForm : Form
 
             var statusCol = new StatusColumnPanel
             {
-                Dock = DockStyle.Fill, AutoSize = false,
+                Dock = DockStyle.Fill,
+                AutoSize = false,
                 Anchor = AnchorStyles.Top | AnchorStyles.Right,
-                Margin = Padding.Empty, DividerInsetPx = LayoutPx(6)
+                Margin = Padding.Empty,
+                DividerInsetPx = LayoutPx(6)
             };
             c.StatusColumn = statusCol;
             c.StatusNext = new Label { Visible = false };
 
             c.Status = new Label
             {
-                Text = "Not run", AutoSize = true, MaximumSize = new Size(statusW, rowPitch),
-                Margin = Padding.Empty, UseMnemonic = false, AutoEllipsis = false,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left, TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = UiPresentation.StatusNotRunForeColor, Font = statusFont,
-                BackColor = UiPresentation.RowBandBase, UseCompatibleTextRendering = false
+                Text = "Not run",
+                AutoSize = true,
+                MaximumSize = new Size(statusW, rowPitch),
+                Margin = Padding.Empty,
+                UseMnemonic = false,
+                AutoEllipsis = false,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left,
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = UiPresentation.StatusNotRunForeColor,
+                Font = statusFont,
+                BackColor = UiPresentation.RowBandBase,
+                UseCompatibleTextRendering = false
             };
             c.StatusElapsed = new Label
             {
-                Text = "", Visible = false, AutoSize = true, ForeColor = UiPresentation.DescriptionForeColor,
+                Text = "",
+                Visible = false,
+                AutoSize = true,
+                ForeColor = UiPresentation.DescriptionForeColor,
                 BackColor = UiPresentation.RowBandBase,
-                Font = new Font("Segoe UI", 8.25f), Margin = Padding.Empty, AutoEllipsis = false,
-                MaximumSize = new Size(statusW, rowPitch), Anchor = AnchorStyles.Top | AnchorStyles.Left,
-                TextAlign = ContentAlignment.MiddleCenter, UseCompatibleTextRendering = false
+                Font = new Font("Segoe UI", 8.25f),
+                Margin = Padding.Empty,
+                AutoEllipsis = false,
+                MaximumSize = new Size(statusW, rowPitch),
+                Anchor = AnchorStyles.Top | AnchorStyles.Left,
+                TextAlign = ContentAlignment.MiddleCenter,
+                UseCompatibleTextRendering = false
             };
             c.StatusCode = new Label { Visible = false };
             c.Bar.Visible = false;
@@ -952,8 +1095,11 @@ public sealed class MainForm : Form
         {
             var psi = new ProcessStartInfo(exePath, cmd.Args)
             {
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
                 WorkingDirectory = Environment.SystemDirectory
             };
             _proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -1114,11 +1260,13 @@ public sealed class MainForm : Form
             RawCode = code
         };
 
-        int severity = UiPresentation.OutcomeSeverity(explanation, exitCode, cancelled);
-        if (severity > _defaultPanelSeverity)
+        if (ComponentStoreTracker.IsHealthScanArgs(cmd.Args))
+            _componentStore.ApplyHealthScan(explanation);
+        else if (ComponentStoreTracker.IsRestoreArgs(cmd.Args))
         {
-            _defaultPanelSeverity = severity;
-            _defaultPanelCommand = cmd;
+            _componentStore.ApplyRestore(explanation, exitCode, cancelled);
+            if (ComponentStoreStateRules.ShouldShowRestoreSupplement(_componentStore.State))
+                RefreshHealthScanRowsAfterRestore(explanation, exitCode, elapsed);
         }
 
         AppendSessionLog($"Outcome: {reason}");
@@ -1130,17 +1278,10 @@ public sealed class MainForm : Form
 
     void ShowPanelAfterRun(RepairCommand justFinished)
     {
+        _manualPanelCommand = null;
         _displayedOutputCommand = justFinished;
         RefreshOutputBox(justFinished);
-        if (_manualPanelCommand?.StoredOutcome != null)
-        {
-            DisplayCommandOutcome(_manualPanelCommand);
-            return;
-        }
-        if (_defaultPanelCommand?.StoredOutcome != null)
-            DisplayCommandOutcome(_defaultPanelCommand);
-        else
-            DisplayCommandOutcome(justFinished);
+        DisplayCommandOutcome(justFinished);
         RunLayoutPass();
     }
 
@@ -1149,7 +1290,7 @@ public sealed class MainForm : Form
         if (cmd?.StoredOutcome == null) return;
         _panelCommand = cmd;
         var o = cmd.StoredOutcome;
-        _panelReason = o.Reason;
+        _panelReason = BuildPanelReason(cmd, o);
         _panelNext = o.NextStep ?? "";
         _panelCode = !string.IsNullOrEmpty(o.RawCode)
             ? o.RawCode
@@ -1342,6 +1483,9 @@ public sealed class MainForm : Form
     public string DescriptionToolTipForTest(RepairCommand cmd) =>
         cmd?.DescriptionLabel == null ? "" : _toolTip.GetToolTip(cmd.DescriptionLabel);
 
+    public string StatusToolTipForTest(RepairCommand cmd) =>
+        cmd?.Status == null ? "" : _toolTip.GetToolTip(cmd.Status);
+
     public bool IsSfcRowVisibleInRowsViewportForTest()
     {
         var sfc = GetCommandByTitle("SFC Scan").RunButton;
@@ -1391,7 +1535,10 @@ public sealed class MainForm : Form
         return viewScreen.Contains(btnScreen);
     }
 
-    public RepairCommand DefaultPanelCommandForTest => _defaultPanelCommand;
+    public void ApplyExplanationForTest(RepairCommand cmd, RepairResultExplanation explanation, int exitCode, string elapsed)
+        => ApplyExplanation(cmd, explanation, exitCode, elapsed, cancelled: false);
+
+    public void ClearSessionLogForTest() => ClearSessionLog();
 
     public static int DevicePixelsFromLogical(int logicalPx, int dpi) =>
         (int)Math.Round(logicalPx * (dpi / 96.0));
@@ -1689,6 +1836,8 @@ public sealed class MainForm : Form
         _sessionLog.AppendLine();
     }
 
+    public void AppendSessionLogForTest(string s) => AppendSessionLog(s);
+
     void CancelRunning()
     {
         if (_proc == null || _running == null) return;
@@ -1714,10 +1863,97 @@ public sealed class MainForm : Form
         try { _cancelRequested = true; _proc?.Kill(true); } catch { }
     }
 
+    void CopySessionLog()
+    {
+        if (_sessionLog.Length == 0) return;
+        string text = _sessionLog.ToString();
+        if (CopySessionLogForTest != null)
+        {
+            CopySessionLogForTest(text);
+            LastCopiedSessionLogForTest = text;
+            return;
+        }
+        Clipboard.SetText(text);
+        LastCopiedSessionLogForTest = text;
+    }
+
+    void ClearSessionLog()
+    {
+        _sessionLog.Clear();
+        _outputBox.Clear();
+        UpdateOutputPlaceholder();
+    }
+
     void SaveLog()
     {
+        if (_sessionLog.Length == 0) return;
+        string text = _sessionLog.ToString();
+        if (TrySaveSessionLogForTest != null)
+        {
+            TrySaveSessionLogForTest(text);
+            return;
+        }
         using var dlg = new SaveFileDialog { Filter = "Text file|*.txt", FileName = $"repair-log-{DateTime.Now:yyyyMMdd-HHmm}.txt" };
-        if (dlg.ShowDialog(this) == DialogResult.OK) File.WriteAllText(dlg.FileName, _sessionLog.ToString());
+        if (dlg.ShowDialog(this) == DialogResult.OK) File.WriteAllText(dlg.FileName, text);
+    }
+
+    string BuildPanelReason(RepairCommand cmd, CommandOutcome o)
+    {
+        if (ComponentStoreTracker.IsRestoreArgs(cmd.Args)
+            && ComponentStoreStateRules.ShouldShowRestoreSupplement(_componentStore.State))
+        {
+            return ComponentStoreStateRules.RestorePanelSupplement + Environment.NewLine + o.Reason;
+        }
+        if (ComponentStoreTracker.IsHealthScanArgs(cmd.Args)
+            && string.Equals(o.Summary, ComponentStoreStateRules.ResolvedScanRowStatus, StringComparison.Ordinal))
+        {
+            return ComponentStoreStateRules.ResolvedScanRowDetail;
+        }
+        return o.Reason;
+    }
+
+    void RefreshHealthScanRowsAfterRestore(RepairResultExplanation restoreExplanation, int exitCode, string elapsed)
+    {
+        if (!restoreExplanation.TreatAsSuccess || UiPresentation.IsRestartNeeded(restoreExplanation, exitCode))
+            return;
+        foreach (var c in _commands)
+        {
+            if (!ComponentStoreTracker.IsHealthScanArgs(c.Args) || c.StoredOutcome == null)
+                continue;
+            if (!c.StoredOutcome.Explanation.IsComponentStoreRepairableWarning)
+                continue;
+            var resolved = new RepairResultExplanation
+            {
+                TreatAsSuccess = true,
+                Reason = ComponentStoreStateRules.RestorePanelSupplement,
+                NextStep = "",
+                RawCode = c.StoredOutcome.RawCode,
+                IsKnown = true
+            };
+            ApplyResolvedHealthScanRow(c, resolved, c.StoredOutcome.ExitCode, c.StoredOutcome.Elapsed);
+        }
+    }
+
+    void ApplyResolvedHealthScanRow(RepairCommand cmd, RepairResultExplanation explanation, int exitCode, string elapsed)
+    {
+        var (summary, color) = (ComponentStoreStateRules.ResolvedScanRowStatus, UiPresentation.StatusDoneForeColor);
+        cmd.Status.Text = summary;
+        cmd.StatusElapsed.Text = string.IsNullOrWhiteSpace(elapsed) ? cmd.StatusElapsed.Text : elapsed;
+        cmd.StatusElapsed.Visible = !string.IsNullOrWhiteSpace(cmd.StatusElapsed.Text);
+        cmd.Status.ForeColor = UiPresentation.StatusForeColorForSummary(summary, color);
+        cmd.Status.Font = UiPresentation.StatusFontForSummary(summary, Font);
+        _toolTip.SetToolTip(cmd.Status, ComponentStoreStateRules.ResolvedScanRowDetail);
+        cmd.StoredOutcome = new CommandOutcome
+        {
+            Explanation = explanation,
+            ExitCode = exitCode,
+            Elapsed = cmd.StatusElapsed.Text,
+            Summary = summary,
+            StatusColor = color,
+            Reason = ComponentStoreStateRules.ResolvedScanRowDetail,
+            NextStep = "",
+            RawCode = explanation.RawCode
+        };
     }
 
     void OpenFile(string path)

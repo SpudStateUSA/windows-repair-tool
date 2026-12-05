@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
@@ -25,8 +26,10 @@
     <Compile Remove="MainFormPolishTests.cs" />
     <Compile Remove="GridRowStatusLayoutTests.cs" />
     <Compile Remove="ShowcaseScreenshotTests.cs" />
+    <Compile Remove="MainFormBottomBarTests.cs" />
     <Compile Include="..\src\ErrorExplainer.cs" Link="ErrorExplainer.cs" />
     <Compile Include="..\src\UiPresentation.cs" Link="UiPresentation.cs" />
     <Compile Include="..\src\LayoutPlan.cs" Link="LayoutPlan.cs" />
+    <Compile Include="..\src\ComponentStoreState.cs" Link="ComponentStoreState.cs" />
   </ItemGroup>
 </Project>

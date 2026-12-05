@@ -26,6 +26,16 @@ public class UiPresentationTests
     }
 
     [Fact]
+    public void Repairable_scan_uses_amber_warning_not_failed()
+    {
+        var exp = ErrorExplainer.ExplainDismHealthOutput("The component store is repairable.", 0);
+        var (summary, color) = UiPresentation.StatusPresentation(exp, 0, cancelled: false);
+        Assert.Equal("Repairable", summary);
+        Assert.Equal(UiPresentation.RestartForeColor.ToArgb(), color.ToArgb());
+        Assert.Equal("Repairable", UiPresentation.OutcomeTitleText(exp, 0, cancelled: false));
+    }
+
+    [Fact]
     public void Failure_column_is_failed_and_title_keeps_couldnt_repair()
     {
         var exp = ErrorExplainer.ExplainExitCode(unchecked((int)0x800F081Fu));
