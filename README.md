@@ -4,22 +4,37 @@ A small Windows app that puts the built-in Windows repair commands (SFC, DISM an
 
 > **AI disclosure:** This project was fully coded by AI. Every line of code and this README were written by AI tools, with a human choosing the features and testing it.
 
-> [!WARNING]
-> This tool runs Windows system repair commands **as administrator**. They can change system files and the component store. **Create a restore point first** (Start → "Create a restore point") and back up anything important. Use it at your own risk; there is no warranty (see [LICENSE](LICENSE)).
+## Get the app
 
-## Download
+There are no published GitHub releases yet. Use one of these options:
 
-Get `WindowsRepairTool.exe` from the [latest release](https://github.com/jeremyp15/windows-repair-tool/releases/latest). It is a single self-contained file: nothing to install, and no .NET runtime needed.
+### Build from source (Windows)
 
-SHA-256 (v1.0.0):
+Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). From the repository root:
 
+```powershell
+.\tools\gate.ps1
 ```
-2edecadcfc85f2cf82803e123025de70fdc6287c60981f4cdd9e668f518098de  WindowsRepairTool.exe
+
+That runs format checks, build, tests, and `dotnet publish`. The executable is `publish/WindowsRepairTool.exe`.
+
+Or publish only:
+
+```powershell
+dotnet publish src/WindowsRepairTool.csproj -c Release -p:DebugType=none -o publish
 ```
 
-Check it in PowerShell with `Get-FileHash .\WindowsRepairTool.exe -Algorithm SHA256`.
+The project targets `net8.0-windows` WinForms, `win-x64`, self-contained, single file. No separate .NET runtime is required on the machine where you run the exe. `app.manifest` requests administrator elevation (UAC).
 
-Windows SmartScreen may warn about an unsigned app. Click **More info → Run anyway** if you trust the download.
+Building the solution on Linux or macOS works for tests thanks to `EnableWindowsTargeting`, but you need Windows to produce `WindowsRepairTool.exe`.
+
+### Download from CI
+
+On every push and pull request, the **build-windows** job in [Actions](https://github.com/jeremyp15/windows-repair-tool/actions) uploads **`WindowsRepairTool-win-x64`** as a workflow artifact (the built `WindowsRepairTool.exe`). Open the latest successful run on your branch, scroll to **Artifacts**, and download the zip.
+
+CI also maintains **draft** releases tagged for automation only; those are not public distribution builds.
+
+Windows SmartScreen may warn about an unsigned app. Click **More info → Run anyway** if you trust the binary you built or downloaded.
 
 ## Requirements
 
@@ -70,19 +85,17 @@ Or after `dotnet publish`:
 .\publish\WindowsRepairTool.exe --review-screenshots C:\path\to\outdir
 ```
 
-This uses fake outcomes only (no repair commands run). Requires administrator is **not** needed for `--review-screenshots`.
+This uses fake outcomes only (no repair commands run). Administrator is **not** needed for `--review-screenshots`.
 
-## Build from source
+## Build from source (details)
 
-Needs the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). Building works on Windows, and also on Linux or macOS thanks to `EnableWindowsTargeting`.
-
-```
+```text
 git clone https://github.com/jeremyp15/windows-repair-tool
-cd windows-repair-tool/src
-dotnet publish -c Release -p:DebugType=none -o ../publish
+cd windows-repair-tool
+.\tools\gate.ps1
 ```
 
-The project file already sets the release settings: `net8.0-windows` WinForms, `win-x64`, self-contained, single file with native libraries included and compression on. The output is `publish/WindowsRepairTool.exe`. `app.manifest` sets `requireAdministrator`.
+See [Get the app](#get-the-app) for publish flags and output location.
 
 ## Project layout
 
@@ -98,6 +111,12 @@ tests/
   ErrorExplainerTests.cs      unit tests for outcome mappings
 ```
 
+## Disclaimer
+
+This software is provided **as is**, without warranty of any kind. You use it **at your own risk**. It runs SFC, DISM, and CHKDSK **as administrator** and can alter system files and the component store—**back up important data and create a restore point** before use.
+
+This project is **not affiliated with, endorsed by, or sponsored by Microsoft Corporation**. **Windows** is a trademark of Microsoft Corporation.
+
 ## License
 
-[MIT](LICENSE)
+Released under the [MIT License](LICENSE) (Copyright (c) 2026 Jeremy Peterson).
