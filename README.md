@@ -30,7 +30,7 @@ Building the solution on Linux or macOS works for tests thanks to `EnableWindows
 
 ### Download from CI
 
-On every push and pull request, the **build-windows** job in [Actions](https://github.com/jeremyp15/windows-repair-tool/actions) uploads **`WindowsRepairTool-win-x64`** as a workflow artifact (the built `WindowsRepairTool.exe`). Open the latest successful run on your branch, scroll to **Artifacts**, and download the zip.
+On every push and pull request, the **build-windows** job in [Actions](https://github.com/SpudStateUSA/windows-repair-tool/actions) uploads **`WindowsRepairTool-win-x64`** as a workflow artifact (the built `WindowsRepairTool.exe`). Open the latest successful run on your branch, scroll to **Artifacts**, and download the zip.
 
 CI also maintains **draft** releases tagged for automation only; those are not public distribution builds.
 
@@ -90,7 +90,7 @@ This uses fake outcomes only (no repair commands run). Administrator is **not** 
 ## Build from source (details)
 
 ```text
-git clone https://github.com/jeremyp15/windows-repair-tool
+git clone https://github.com/SpudStateUSA/windows-repair-tool
 cd windows-repair-tool
 .\tools\gate.ps1
 ```
