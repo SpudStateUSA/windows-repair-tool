@@ -119,4 +119,4 @@ This project is **not affiliated with, endorsed by, or sponsored by Microsoft Co
 
 ## License
 
-Released under the [MIT License](LICENSE) (Copyright (c) 2026 Jeremy Peterson).
+Released under the [MIT License](LICENSE) (Copyright (c) 2026 Spud).
